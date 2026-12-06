@@ -20,6 +20,7 @@ import {
   computeExp3Ph,
   computeExp5Conductance,
   computeQuantumDotOpticalProps,
+  isExp1EndpointReading,
   createInitialSimulationState,
   getExp1EquivalenceMl,
   getExp2Endpoints,
@@ -65,6 +66,7 @@ export default function App() {
   );
   const [activeTab, setActiveTab] = useState<ConsoleTab>('controls');
   const [consoleOpen, setConsoleOpen] = useState(true);
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
 
   const countersRef = useRef<Record<string, ExperimentCounters>>({});
   const vaultRef = useRef<StudentSessionVaultRecord | null>(null);
@@ -78,6 +80,10 @@ export default function App() {
   assignedShareRef.current = assignedShare;
 
   const syncTimerRef = useRef<number | null>(null);
+  const syncQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const syncRequestIdRef = useRef(0);
+  const syncBlockedRef = useRef(false);
+  const sessionGenerationRef = useRef(0);
 
   const getCounters = useCallback((expId: ExperimentId): ExperimentCounters => {
     if (!countersRef.current[expId]) {
@@ -229,36 +235,56 @@ export default function App() {
       if (!activeSession || activeSession.role !== 'student' || !activeSession.erp || !activeSession.studentKey) {
         return;
       }
+      if (syncBlockedRef.current) return;
       const erp = activeSession.erp;
       const studentKey = activeSession.studentKey;
       const counters = getCounters(nextState.experimentId);
       const durationSec = Math.round((Date.now() - counters.startedMs) / 1000);
-      const currentVault: StudentSessionVaultRecord = vaultRef.current ?? {
-        studentKey,
-        erp,
-        completedExperimentIds: [],
-        observationsByExp: nextState.observations,
-        statsByExp: {},
-        updatedAtMs: Date.now(),
-      };
+      setSaveStatus('saving');
 
       const run = () => {
-        void syncStudentExperimentAndLog({
-          erp,
-          studentKey,
-          vault: currentVault,
-          simState: nextState,
-          durationSec,
-          dragDropCount: counters.dragDropCount,
-          pipetteTransfersCount: counters.pipetteTransfersCount,
-          buttonClicksCount: counters.buttonClicksCount,
-          logEntry,
-        })
-          .then((updatedVault) => {
+        const requestId = ++syncRequestIdRef.current;
+        const sessionGeneration = sessionGenerationRef.current;
+        syncQueueRef.current = syncQueueRef.current
+          .then(async () => {
+            if (syncBlockedRef.current || sessionGeneration !== sessionGenerationRef.current) return;
+            const currentVault: StudentSessionVaultRecord = vaultRef.current ?? {
+              studentKey,
+              erp,
+              completedExperimentIds: [],
+              observationsByExp: nextState.observations,
+              statsByExp: {},
+              updatedAtMs: Date.now(),
+            };
+            const updatedVault = await syncStudentExperimentAndLog({
+              erp,
+              studentKey,
+              vault: currentVault,
+              simState: nextState,
+              durationSec,
+              dragDropCount: counters.dragDropCount,
+              pipetteTransfersCount: counters.pipetteTransfersCount,
+              buttonClicksCount: counters.buttonClicksCount,
+              logEntry,
+            });
             vaultRef.current = updatedVault;
+            if (
+              requestId === syncRequestIdRef.current &&
+              sessionGeneration === sessionGenerationRef.current
+            ) {
+              setSaveStatus('saved');
+            }
           })
           .catch((err) => {
             console.error('Student telemetry sync failed:', err);
+            if (sessionGeneration !== sessionGenerationRef.current) return;
+            const message = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+            if (message.includes('permission')) {
+              syncBlockedRef.current = true;
+              setSaveStatus('error');
+            } else if (requestId === syncRequestIdRef.current) {
+              setSaveStatus('error');
+            }
           });
       };
 
@@ -739,8 +765,9 @@ export default function App() {
       let readingText = '';
 
       if (id === 'exp1_hardness') {
+        if (!isExp1EndpointReading(prev)) return prev;
         const vol = Number(prev.buretteVolumeAdded.toFixed(2));
-        newRow = { part: prev.exp1Part, volume: vol };
+        newRow = { part: prev.exp1Part, initialReading: 0, volume: vol };
         readingText = `Part ${prev.exp1Part}: FBR = ${vol.toFixed(2)} mL EDTA`;
       } else if (id === 'exp2_alkalinity') {
         const vol = Number(prev.buretteVolumeAdded.toFixed(2));
@@ -902,6 +929,9 @@ export default function App() {
   }, [flushTelemetry, getCounters]);
 
   const handleStudentAuthenticated = (nextSession: AuthSession, vault: StudentSessionVaultRecord) => {
+    sessionGenerationRef.current += 1;
+    syncBlockedRef.current = false;
+    setSaveStatus('idle');
     setSession(nextSession);
     sessionStorage.setItem(ROLE_STORAGE_KEY, 'student');
     sessionStorage.setItem(STUDENT_SESSION_KEY, JSON.stringify(nextSession));
@@ -921,6 +951,9 @@ export default function App() {
   };
 
   const handleSignOut = async () => {
+    sessionGenerationRef.current += 1;
+    syncBlockedRef.current = false;
+    setSaveStatus('idle');
     sessionStorage.removeItem(ROLE_STORAGE_KEY);
     sessionStorage.removeItem(STUDENT_SESSION_KEY);
     vaultRef.current = null;
@@ -994,6 +1027,8 @@ export default function App() {
               onUpdate={handleConsoleUpdate}
               onRecordObservation={handleRecordObservation}
               onAutoPopulateDemo={handleAutoPopulateDemo}
+              saveStatus={saveStatus}
+              onSignOut={handleSignOut}
             />
           )}
         </main>

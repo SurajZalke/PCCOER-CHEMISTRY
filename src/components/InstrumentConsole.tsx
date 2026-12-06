@@ -4,6 +4,7 @@ import { MOLECULES } from '../data/molecules';
 import {
   COLORIMETER_FILTERS_NM,
   COLORIMETER_FLASKS,
+  calculateExp1Hardness,
   computeColorimeterReadings,
   computeElectroplatingStats,
   computeExp2Ph,
@@ -11,6 +12,7 @@ import {
   computeExp5Conductance,
   getExp1EquivalenceMl,
   getExp2Endpoints,
+  isExp1EndpointReading,
   SAMPLE_PRESETS,
 } from '../simulation/chemistryEngine';
 import { ConsoleTab, MoleculeKey, SimulationState } from '../types/lab';
@@ -23,6 +25,8 @@ interface InstrumentConsoleProps {
   onUpdate: (updater: (prev: SimulationState) => SimulationState) => void;
   onRecordObservation: () => void;
   onAutoPopulateDemo: () => void;
+  saveStatus?: 'idle' | 'saving' | 'saved' | 'error';
+  onSignOut?: () => void;
 }
 
 export function InstrumentConsole({
@@ -32,10 +36,13 @@ export function InstrumentConsole({
   onUpdate,
   onRecordObservation,
   onAutoPopulateDemo,
+  saveStatus = 'idle',
+  onSignOut,
 }: InstrumentConsoleProps) {
   const meta = getExperimentMeta(simState.experimentId);
   const preset = SAMPLE_PRESETS[simState.samplePresetIndex] ?? SAMPLE_PRESETS[0];
   const id = simState.experimentId;
+  const canCaptureExp1 = id === 'exp1_hardness' && isExp1EndpointReading(simState);
 
   const isTitration =
     id === 'exp1_hardness' ||
@@ -1213,13 +1220,43 @@ export function InstrumentConsole({
                   <button
                     type="button"
                     onClick={onRecordObservation}
-                    className="px-2.5 py-1 text-[11px] font-medium bg-slate-900 text-white rounded cursor-pointer"
+                    disabled={id === 'exp1_hardness' && !canCaptureExp1}
+                    className="px-2.5 py-1 text-[11px] font-medium bg-slate-900 text-white rounded enabled:cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     + Capture
                   </button>
                 </div>
               </div>
 
+              {id === 'exp1_hardness' && !canCaptureExp1 && (
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Capture is enabled after adding the sample, pH 10 buffer and EBT, closing the stopcock, and reaching the
+                  blue endpoint within ±0.50 mL.
+                </p>
+              )}
+              {saveStatus === 'saving' && (
+                <p role="status" className="text-[11px] text-sky-700 dark:text-sky-300">Saving lab data…</p>
+              )}
+              {saveStatus === 'saved' && (
+                <p role="status" className="text-[11px] text-emerald-700 dark:text-emerald-300">Lab data saved.</p>
+              )}
+              {saveStatus === 'error' && (
+                <div role="alert" className="space-y-1 text-[11px] text-red-700 dark:text-red-300">
+                  <p>
+                    Firestore rejected this student session. Current readings are not saved. Ask your teacher to confirm
+                    the roster entry, then sign in again to refresh your session.
+                  </p>
+                  {onSignOut && (
+                    <button
+                      type="button"
+                      onClick={onSignOut}
+                      className="font-semibold underline underline-offset-2 cursor-pointer"
+                    >
+                      Sign out and re-login
+                    </button>
+                  )}
+                </div>
+              )}
               {renderObservationTableAndCalc(simState, preset)}
             </div>
           </div>
@@ -1280,18 +1317,11 @@ function renderObservationTableAndCalc(
   const rows = simState.observations[id] ?? [];
 
   if (id === 'exp1_hardness') {
-    const stdRows = rows.filter((r) => r.values.part === 'standardization');
-    const smpRows = rows.filter((r) => r.values.part === 'sample');
-    const meanStd =
-      stdRows.length > 0
-        ? stdRows.reduce((a, r) => a + Number(r.values.volume), 0) / stdRows.length
-        : 10.0;
-    const m2 = (0.01 * 10) / Math.max(0.1, meanStd);
-    const meanSmp =
-      smpRows.length > 0
-        ? smpRows.reduce((a, r) => a + Number(r.values.volume), 0) / smpRows.length
-        : null;
-    const hardness = meanSmp !== null ? (meanSmp * m2 * 100 * 1000) / 10 : null;
+    const calculation = calculateExp1Hardness(rows, simState.samplePresetIndex);
+    const includedRows = new Set([
+      ...calculation.validStandardizationRows.map((row) => row.id),
+      ...calculation.validSampleRows.map((row) => row.id),
+    ]);
 
     return (
       <div className="space-y-3">
@@ -1302,31 +1332,52 @@ function renderObservationTableAndCalc(
               <th className="py-1.5">Part</th>
               <th className="py-1.5">IBR (mL)</th>
               <th className="py-1.5">FBR (mL)</th>
+              <th className="py-1.5">Use</th>
             </tr>
           </thead>
           <tbody>
             {rows.length === 0 ? (
               <tr>
-                <td colSpan={4} className="py-3 text-center text-slate-400">
+                <td colSpan={5} className="py-3 text-center text-slate-400">
                   No readings captured yet. Titrate to sky blue and click Capture.
                 </td>
               </tr>
             ) : (
               rows.map((r, i) => (
-                <tr key={r.id} className="border-b border-slate-100 dark:border-slate-800">
+                <tr
+                  key={r.id}
+                  className={`border-b border-slate-100 dark:border-slate-800 ${
+                    includedRows.has(r.id) ? '' : 'text-slate-400'
+                  }`}
+                >
                   <td className="py-1">{i + 1}</td>
                   <td className="py-1">{r.values.part === 'standardization' ? 'Std ZnSO₄' : 'Water'}</td>
-                  <td className="py-1">0.00</td>
+                  <td className="py-1">{Number(r.values.initialReading ?? 0).toFixed(2)}</td>
                   <td className="py-1">{Number(r.values.volume).toFixed(2)}</td>
+                  <td className="py-1">{includedRows.has(r.id) ? 'Included' : 'Outside endpoint'}</td>
                 </tr>
               ))
             )}
           </tbody>
         </table>
         <div className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded p-2.5 text-xs font-mono space-y-1">
-          <div>M₂ (EDTA) = (0.01 × 10) / {meanStd.toFixed(2)} = {m2.toFixed(4)} M</div>
+          <div>
+            M₂ (EDTA) ={' '}
+            {calculation.meanStandardizationMl !== null && calculation.edtaMolarity !== null
+              ? `(0.01 × 10) / ${calculation.meanStandardizationMl.toFixed(2)} = ${calculation.edtaMolarity.toFixed(4)} M`
+              : 'Pending valid Part I endpoint (10.00 ± 0.50 mL)'}
+          </div>
           <div className="font-semibold text-sky-900 dark:text-sky-300">
-            Total Hardness = {hardness !== null ? `${hardness.toFixed(1)} ppm CaCO₃` : `Pending sample reading (True: ${preset.hardnessPpm} ppm)`}
+            Total Hardness ={' '}
+            {calculation.hardnessPpm !== null
+              ? `${calculation.hardnessPpm.toFixed(1)} ppm CaCO₃`
+              : calculation.edtaMolarity === null
+                ? 'Pending valid Part I standardization'
+                : 'Pending valid Part II sample endpoint'}
+          </div>
+          <div className="text-[10px] text-slate-500">
+            Included endpoints: {calculation.validStandardizationRows.length} standardization,{' '}
+            {calculation.validSampleRows.length} sample
           </div>
         </div>
       </div>

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ExperimentId, SimulationState } from '../types/lab';
+import { ExperimentId, ObservationRow, SimulationState } from '../types/lab';
 
 export interface SamplePreset {
   label: string;
@@ -176,6 +176,65 @@ export function getExp1EquivalenceMl(state: SimulationState): number {
     return 10.0; // 10 mL of 0.01 M ZnSO4 vs 0.01 M EDTA
   }
   return preset.hardnessPpm / 100; // V = Hardness * 10 / (0.01 * 100 * 1000)
+}
+
+export const EXP1_ENDPOINT_TOLERANCE_ML = 0.5;
+
+export function isExp1EndpointReading(state: SimulationState): boolean {
+  const volume = state.buretteVolumeAdded;
+  const target = getExp1EquivalenceMl(state);
+  return (
+    state.sampleAdded &&
+    state.bufferAdded &&
+    state.indicatorAdded &&
+    !state.stopcockOpen &&
+    Number.isFinite(volume) &&
+    volume > 0 &&
+    Math.abs(volume - target) <= EXP1_ENDPOINT_TOLERANCE_ML
+  );
+}
+
+export function calculateExp1Hardness(observations: ObservationRow[], presetIndex: number): {
+  validStandardizationRows: ObservationRow[];
+  validSampleRows: ObservationRow[];
+  meanStandardizationMl: number | null;
+  edtaMolarity: number | null;
+  meanSampleMl: number | null;
+  hardnessPpm: number | null;
+} {
+  const samplePreset = SAMPLE_PRESETS[presetIndex] ?? SAMPLE_PRESETS[0];
+  const isValidVolume = (row: ObservationRow, target: number) => {
+    const volume = Number(row.values.volume);
+    return Number.isFinite(volume) && volume > 0 && Math.abs(volume - target) <= EXP1_ENDPOINT_TOLERANCE_ML;
+  };
+  const validStandardizationRows = observations.filter(
+    (row) => row.values.part === 'standardization' && isValidVolume(row, 10),
+  );
+  const validSampleRows = observations.filter(
+    (row) =>
+      row.values.part === 'sample' &&
+      isValidVolume(row, samplePreset.hardnessPpm / 100),
+  );
+  const mean = (rows: ObservationRow[]) =>
+    rows.reduce((total, row) => total + Number(row.values.volume), 0) / rows.length;
+  const meanStandardizationMl =
+    validStandardizationRows.length > 0 ? mean(validStandardizationRows) : null;
+  const edtaMolarity =
+    meanStandardizationMl !== null ? (0.01 * 10) / meanStandardizationMl : null;
+  const meanSampleMl = validSampleRows.length > 0 ? mean(validSampleRows) : null;
+  const hardnessPpm =
+    edtaMolarity !== null && meanSampleMl !== null
+      ? (meanSampleMl * edtaMolarity * 100 * 1000) / 10
+      : null;
+
+  return {
+    validStandardizationRows,
+    validSampleRows,
+    meanStandardizationMl,
+    edtaMolarity,
+    meanSampleMl,
+    hardnessPpm,
+  };
 }
 
 /** Exp 2: P and M equivalence volumes (mL) */

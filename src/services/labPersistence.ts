@@ -5,6 +5,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  type DocumentData,
   getDoc,
   getDocs,
   limit,
@@ -15,17 +16,20 @@ import {
   setDoc,
   Timestamp,
   updateDoc,
+  type Query,
+  where,
+  writeBatch,
 } from 'firebase/firestore';
 import { getExperimentMeta } from '../data/experiments';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   COLORIMETER_FLASKS,
+  calculateExp1Hardness,
   computeColorimeterReadings,
   computeElectroplatingStats,
   computeExp2Ph,
   computeExp3Ph,
   computeExp5Conductance,
-  getExp1EquivalenceMl,
   getExp2Endpoints,
   SAMPLE_PRESETS,
 } from '../simulation/chemistryEngine';
@@ -623,6 +627,63 @@ export async function addSingleStudentToRoster(params: {
   }
 }
 
+export async function updateStudentDetailsByTeacher(params: {
+  erp: string;
+  studentName: string;
+  section: SectionCode;
+}): Promise<StudentRosterRecord> {
+  const parsed = parseErp(params.erp);
+  if (!parsed.valid) throw new Error('Invalid student ERP identifier.');
+  if (!isValidSection(params.section)) throw new Error('Select a valid division.');
+  const studentName = clampStr(params.studentName.trim(), 120);
+  if (!studentName) throw new Error('Student name is required.');
+
+  const studentRef = doc(db, 'students', parsed.erp);
+  const studentSnapshot = await getDoc(studentRef).catch((err) =>
+    handleFirestoreError(err, OperationType.UPDATE, `students/${parsed.erp}`),
+  );
+  if (!studentSnapshot.exists()) {
+    throw new Error(`Student ${parsed.erp} was not found in the roster.`);
+  }
+
+  const existing = parseRosterDoc(studentSnapshot.data() as Record<string, unknown>);
+  if (!existing.authCredHash) {
+    throw new Error(`Student ${parsed.erp} has no linked credential record.`);
+  }
+
+  const credentialRef = doc(db, 'erpAuth', existing.authCredHash);
+  const credentialSnapshot = await getDoc(credentialRef).catch((err) =>
+    handleFirestoreError(err, OperationType.UPDATE, `erpAuth/${existing.authCredHash}`),
+  );
+  if (!credentialSnapshot.exists()) {
+    throw new Error(`Student ${parsed.erp} has no linked credential record.`);
+  }
+
+  const batch = writeBatch(db);
+  batch.update(studentRef, {
+    studentName,
+    section: params.section,
+    updatedAt: serverTimestamp(),
+  });
+  batch.update(credentialRef, {
+    studentName,
+    section: params.section,
+    updatedAt: serverTimestamp(),
+  });
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `students/${parsed.erp}`);
+  }
+
+  return {
+    ...existing,
+    studentName,
+    section: params.section,
+    updatedAtMs: Date.now(),
+  };
+}
+
 export async function addBatchStudentsToRoster(params: {
   department: string;
   batchYear: string;
@@ -743,23 +804,63 @@ export async function updateStudentPasswordByTeacher(params: {
   }
 }
 
+async function deleteQueryInBatches(baseQuery: Query<DocumentData>): Promise<void> {
+  while (true) {
+    const snapshot = await getDocs(query(baseQuery, limit(450)));
+    if (snapshot.empty) return;
+    const batch = writeBatch(db);
+    snapshot.docs.forEach((entry) => batch.delete(entry.ref));
+    await batch.commit();
+  }
+}
+
 export async function removeStudentFromRoster(erp: string): Promise<void> {
-  try {
-    const snap = await getDoc(doc(db, 'students', erp));
-    if (snap.exists()) {
-      const data = snap.data() as Record<string, unknown>;
-      const credHash = String(data.authCredHash ?? '');
-      const studentKey = String(data.studentKey ?? '');
-      if (credHash.length === 64) {
-        await deleteDoc(doc(db, 'erpAuth', credHash)).catch(() => undefined);
-      }
-      if (studentKey.length >= 32) {
-        await deleteDoc(doc(db, 'erpSessions', studentKey)).catch(() => undefined);
-      }
+  const parsed = parseErp(erp);
+  if (!parsed.valid) throw new Error('Invalid student ERP identifier.');
+
+  const studentRef = doc(db, 'students', parsed.erp);
+  const snap = await getDoc(studentRef).catch((err) =>
+    handleFirestoreError(err, OperationType.DELETE, `students/${parsed.erp}`),
+  );
+  if (snap.exists()) {
+    const data = snap.data() as Record<string, unknown>;
+    const credentialHash = String(data.authCredHash ?? '');
+    const studentKey = String(data.studentKey ?? '');
+    const batch = writeBatch(db);
+    batch.delete(studentRef);
+    if (/^[a-f0-9]{64}$/i.test(credentialHash)) {
+      batch.delete(doc(db, 'erpAuth', credentialHash));
     }
-    await deleteDoc(doc(db, 'students', erp));
-  } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, `students/${erp}`);
+    if (/^[a-f0-9]{32,64}$/i.test(studentKey)) {
+      batch.delete(doc(db, 'erpSessions', studentKey));
+    }
+    await batch.commit().catch((err) =>
+      handleFirestoreError(err, OperationType.DELETE, `students/${parsed.erp}`),
+    );
+  }
+
+  const cleanupQueries = [
+    query(collection(db, 'students', parsed.erp, 'experiments')),
+    query(collection(db, 'students', parsed.erp, 'actions')),
+    query(collection(db, 'studentActivity'), where('erpNumber', '==', parsed.erp)),
+    query(collection(db, 'studentActivity'), where('erp', '==', parsed.erp)),
+  ];
+  const failures: string[] = [];
+  for (const cleanupQuery of cleanupQueries) {
+    try {
+      await deleteQueryInBatches(cleanupQuery);
+    } catch (err) {
+      failures.push(err instanceof Error ? err.message : String(err));
+    }
+  }
+  if (failures.length > 0) {
+    handleFirestoreError(
+      new Error(
+        `Roster/login removed, but some student lab history could not be deleted: ${failures.join('; ')}`,
+      ),
+      OperationType.DELETE,
+      `students/${parsed.erp}`,
+    );
   }
 }
 
@@ -1150,24 +1251,20 @@ export function buildExperimentTelemetrySnapshot(simState: SimulationState): {
   const obs = simState.observations[id] ?? [];
 
   if (id === 'exp1_hardness') {
-    const stdRows = obs.filter((r) => r.values.part === 'standardization');
-    const smpRows = obs.filter((r) => r.values.part === 'sample');
-    const meanStd = stdRows.length > 0 ? stdRows.reduce((a, r) => a + Number(r.values.volume), 0) / stdRows.length : 10.0;
-    const m2 = (0.01 * 10) / Math.max(0.1, meanStd);
-    const meanSmp = smpRows.length > 0 ? smpRows.reduce((a, r) => a + Number(r.values.volume), 0) / smpRows.length : null;
-    const hardness = meanSmp !== null ? (meanSmp * m2 * 100 * 1000) / 10 : null;
-    const eq = getExp1EquivalenceMl(simState);
+    const calculation = calculateExp1Hardness(obs, simState.samplePresetIndex);
     const started = simState.sampleAdded || simState.bufferAdded || simState.indicatorAdded || simState.buretteVolumeAdded > 0 || obs.length > 0;
-    const status = smpRows.length > 0 ? 'completed' : started ? 'in_progress' : 'not_started';
+    const status =
+      calculation.hardnessPpm !== null ? 'completed' : started ? 'in_progress' : 'not_started';
+    const resultSummary =
+      calculation.hardnessPpm !== null && calculation.edtaMolarity !== null
+        ? `M₂ (EDTA) = ${calculation.edtaMolarity.toFixed(4)} M · Total Hardness = ${calculation.hardnessPpm.toFixed(1)} ppm CaCO₃`
+        : calculation.edtaMolarity === null
+          ? 'Pending valid Part I standardization endpoint'
+          : `M₂ (EDTA) = ${calculation.edtaMolarity.toFixed(4)} M · Pending valid Part II sample endpoint`;
 
     return {
       status,
-      resultSummary: clampStr(
-        hardness !== null
-          ? `M₂ (EDTA) = ${m2.toFixed(4)} M · Total Hardness = ${hardness.toFixed(1)} ppm CaCO₃`
-          : `Burette at ${simState.buretteVolumeAdded.toFixed(2)} mL (Expected eq. ${eq.toFixed(2)} mL)`,
-        240,
-      ),
+      resultSummary: clampStr(resultSummary, 240),
       apparatusSummary: clampStr(
         `Flask on ${simState.flaskStation} · Sample ${simState.flaskSampleVolumeMl.toFixed(1)} mL · Buffer ${simState.bufferAdded ? 'Yes' : 'No'} · EBT ${simState.indicatorAdded ? 'Yes' : 'No'} · Stirrer ${simState.stirrerRpm} RPM`,
         400,
@@ -1175,8 +1272,10 @@ export function buildExperimentTelemetrySnapshot(simState: SimulationState): {
       keyMetrics: {
         'Burette Added': `${simState.buretteVolumeAdded.toFixed(2)} mL`,
         'Pipetted Sample': `${simState.flaskSampleVolumeMl.toFixed(2)} mL`,
-        'EDTA Molarity': `${m2.toFixed(4)} M`,
-        'Total Hardness': hardness !== null ? `${hardness.toFixed(1)} ppm` : 'Pending',
+        'EDTA Molarity':
+          calculation.edtaMolarity !== null ? `${calculation.edtaMolarity.toFixed(4)} M` : 'Pending standardization',
+        'Total Hardness':
+          calculation.hardnessPpm !== null ? `${calculation.hardnessPpm.toFixed(1)} ppm` : 'Pending sample endpoint',
       },
     };
   }

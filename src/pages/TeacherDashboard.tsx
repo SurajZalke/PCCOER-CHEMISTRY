@@ -6,19 +6,18 @@ import {
   where,
   orderBy,
   Timestamp,
-  doc,
-  setDoc,
-  serverTimestamp,
 } from 'firebase/firestore';
-import {
-  createUserWithEmailAndPassword,
-  signInWithEmailAndPassword,
-  getAuth,
-} from 'firebase/auth';
-import { initializeApp } from 'firebase/app';
 import { db } from '../firebase';
 import type { StudentProfile } from '../hooks/useAuth';
 import { EXPERIMENTS } from '../data/experiments.ts';
+import {
+  addSingleStudentToRoster,
+  removeStudentFromRoster,
+  updateStudentDetailsByTeacher,
+} from '../services/labPersistence';
+import { parseErp, SECTIONS } from '../utils/erp';
+import { extractStudentRosterFromPdf, type ParsedStudentRosterEntry } from '../utils/studentRosterPdf';
+import type { SectionCode } from '../types/portal';
 import {
   Users,
   Activity,
@@ -30,34 +29,18 @@ import {
   ChevronDown,
   ChevronUp,
   UserPlus,
-  CheckCircle,
-  AlertCircle,
   Loader2,
-  Eye,
-  EyeOff,
   FlaskConical,
   LayoutDashboard,
+  FileUp,
+  Pencil,
+  Save,
+  Trash2,
 } from 'lucide-react';
 
 // ─── constants ────────────────────────────────────────────────────────────────
 
-const SECTIONS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'] as const;
-type Section = (typeof SECTIONS)[number];
-
-const ERP_REGEX = /^CO\d{2}PCR\d{4}$/i;
-
-const FIREBASE_CONFIG = {
-  apiKey: 'AIzaSyDVPBlt69h56nYrpKhozsNdxQwMgDDxn-M',
-  authDomain: 'pccoer-chem.firebaseapp.com',
-  projectId: 'pccoer-chem',
-  storageBucket: 'pccoer-chem.firebasestorage.app',
-  messagingSenderId: '113285239094',
-  appId: '1:113285239094:web:c117a0739c89d88b95e397',
-};
-
-// Secondary app for student registration so admin session is never displaced
-const secondaryApp = initializeApp(FIREBASE_CONFIG, 'secondary');
-const secondaryAuth = getAuth(secondaryApp);
+type Section = SectionCode;
 
 // ─── types ────────────────────────────────────────────────────────────────────
 
@@ -239,13 +222,74 @@ interface StudentDetailPanelProps {
   student: StudentProfile | null;
   activities: ActivityDoc[];
   onClose: () => void;
+  onEdit: () => void;
+  onStudentUpdated: (student: StudentProfile) => void;
+  onDelete: (student: StudentProfile) => Promise<void>;
 }
 
-function StudentDetailPanel({ student, activities, onClose }: StudentDetailPanelProps) {
+function StudentDetailPanel({
+  student,
+  activities,
+  onClose,
+  onEdit,
+  onStudentUpdated,
+  onDelete,
+}: StudentDetailPanelProps) {
   const [expandedObs, setExpandedObs] = useState<Record<string, boolean>>({});
+  const [selectedSection, setSelectedSection] = useState<SectionCode>('A');
+  const [sectionSaving, setSectionSaving] = useState(false);
+  const [sectionError, setSectionError] = useState('');
+  const [sectionMessage, setSectionMessage] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleteConfirmation, setDeleteConfirmation] = useState('');
+  const [deleteSaving, setDeleteSaving] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+
+  useEffect(() => {
+    if (!student) return;
+    setSelectedSection(
+      SECTIONS.includes(student.section as SectionCode) ? (student.section as SectionCode) : 'A',
+    );
+    setSectionError('');
+    setSectionMessage('');
+  }, [student?.erpNumber, student?.section]);
 
   function toggleObs(expId: string) {
     setExpandedObs((prev) => ({ ...prev, [expId]: !prev[expId] }));
+  }
+
+  async function changeStudentSection() {
+    if (!student) return;
+    setSectionSaving(true);
+    setSectionError('');
+    setSectionMessage('');
+    try {
+      await updateStudentDetailsByTeacher({
+        erp: student.erpNumber,
+        studentName: student.name,
+        section: selectedSection,
+      });
+      onStudentUpdated({ ...student, section: selectedSection });
+      setSectionMessage(`Moved to Division ${selectedSection}.`);
+    } catch (err) {
+      setSectionError(friendlyFirebaseError(err));
+    } finally {
+      setSectionSaving(false);
+    }
+  }
+
+  async function deleteSelectedStudent() {
+    if (!student || deleteConfirmation.trim().toUpperCase() !== student.erpNumber.toUpperCase()) {
+      return;
+    }
+    setDeleteSaving(true);
+    setDeleteError('');
+    try {
+      await onDelete(student);
+    } catch (err) {
+      setDeleteError(friendlyFirebaseError(err));
+      setDeleteSaving(false);
+    }
   }
 
   const isOpen = student !== null;
@@ -272,13 +316,37 @@ function StudentDetailPanel({ student, activities, onClose }: StudentDetailPanel
                   {student.rollNumber}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={onClose}
-                className="p-2 rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
-              >
-                <X className="w-5 h-5 text-white/60" />
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onEdit}
+                  className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-[#00d4ff]/10 border border-[#00d4ff]/30 text-[#00d4ff] text-xs font-medium hover:bg-[#00d4ff]/20 transition-colors cursor-pointer"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  Edit Details
+                </button>
+                <button
+                  type="button"
+                  title="Delete Student"
+                  aria-label="Delete Student"
+                  onClick={() => {
+                    setDeleteConfirmation('');
+                    setDeleteError('');
+                    setConfirmDelete(true);
+                  }}
+                  className="rounded-lg border border-red-400/30 p-2 text-red-300 hover:bg-red-500/10 transition-colors cursor-pointer"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="Close student details"
+                  className="p-2 rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
+                >
+                  <X className="w-5 h-5 text-white/60" />
+                </button>
+              </div>
             </div>
 
             <div className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
@@ -311,6 +379,39 @@ function StudentDetailPanel({ student, activities, onClose }: StudentDetailPanel
                     </div>
                   ))}
                 </div>
+              </section>
+
+              <section className="rounded-xl border border-white/10 bg-white/5 p-4">
+                <label htmlFor="student-division" className="mb-2 block text-xs font-semibold uppercase tracking-wider text-white/60">
+                  Change Division
+                </label>
+                <div className="flex gap-2">
+                  <select
+                    id="student-division"
+                    value={selectedSection}
+                    onChange={(event) => {
+                      setSelectedSection(event.target.value as SectionCode);
+                      setSectionMessage('');
+                      setSectionError('');
+                    }}
+                    disabled={sectionSaving}
+                    className="min-w-0 flex-1 rounded-lg border border-white/20 bg-[#0a1628] px-3 py-2 text-sm text-white"
+                  >
+                    {SECTIONS.map((section) => (
+                      <option key={section} value={section}>Division {section}</option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={changeStudentSection}
+                    disabled={sectionSaving || selectedSection === student.section}
+                    className="rounded-lg bg-[#00d4ff] px-3 py-2 text-xs font-semibold text-[#0a1628] disabled:opacity-50"
+                  >
+                    {sectionSaving ? 'Saving…' : 'Save'}
+                  </button>
+                </div>
+                {sectionError && <p role="alert" className="mt-2 text-xs text-red-300">{sectionError}</p>}
+                {sectionMessage && <p role="status" className="mt-2 text-xs text-green-300">{sectionMessage}</p>}
               </section>
 
               {/* 2. Experiment progress */}
@@ -444,11 +545,165 @@ function StudentDetailPanel({ student, activities, onClose }: StudentDetailPanel
                   })}
                 </div>
               </section>
+
             </div>
           </>
         )}
       </div>
+      {confirmDelete && student && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/80 p-4">
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="delete-student-title"
+            className="w-full max-w-md space-y-4 rounded-2xl border border-red-400/30 bg-[#0d1f3c] p-6 shadow-2xl"
+          >
+            <div>
+              <h2 id="delete-student-title" className="text-lg font-semibold text-red-200">
+                Permanently Delete Student?
+              </h2>
+              <p className="mt-2 text-sm text-white/70">
+                This removes the roster/login, session, experiments, action records, and teacher activity entries for{' '}
+                <strong>{student.name || student.erpNumber}</strong>. This cannot be undone.
+              </p>
+            </div>
+            <label htmlFor="confirm-delete-erp" className="block text-xs text-white/55">
+              Type <span className="font-mono text-white">{student.erpNumber.toUpperCase()}</span> to confirm.
+            </label>
+            <input
+              id="confirm-delete-erp"
+              autoFocus
+              value={deleteConfirmation}
+              onChange={(event) => setDeleteConfirmation(event.target.value)}
+              disabled={deleteSaving}
+              className="w-full rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 font-mono text-sm text-white focus:border-red-400 focus:outline-none"
+            />
+            {deleteError && <p role="alert" className="text-xs text-red-300">{deleteError}</p>}
+            <div className="flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(false)}
+                disabled={deleteSaving}
+                className="rounded-xl border border-white/15 px-4 py-2 text-sm text-white/70 hover:bg-white/5 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={deleteSelectedStudent}
+                disabled={deleteSaving || deleteConfirmation.trim().toUpperCase() !== student.erpNumber.toUpperCase()}
+                className="inline-flex items-center gap-2 rounded-xl bg-red-500 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+              >
+                {deleteSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+                Delete Permanently
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
+  );
+}
+
+interface EditStudentDialogProps {
+  student: StudentProfile;
+  onClose: () => void;
+  onSaved: (student: StudentProfile) => void;
+}
+
+function EditStudentDialog({ student, onClose, onSaved }: EditStudentDialogProps) {
+  const [name, setName] = useState(student.name);
+  const [section, setSection] = useState<SectionCode>(
+    SECTIONS.includes(student.section as SectionCode) ? (student.section as SectionCode) : 'A',
+  );
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  async function handleSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    setSaving(true);
+    setError('');
+    try {
+      const cleanName = name.trim();
+      await updateStudentDetailsByTeacher({
+        erp: student.erpNumber,
+        studentName: cleanName,
+        section,
+      });
+      onSaved({ ...student, name: cleanName, section });
+    } catch (err) {
+      setError(friendlyFirebaseError(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4">
+      <form
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="edit-student-title"
+        onSubmit={handleSubmit}
+        className="w-full max-w-md space-y-5 rounded-2xl border border-white/10 bg-[#0d1f3c] p-6 shadow-2xl"
+      >
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h2 id="edit-student-title" className="text-lg font-semibold text-white">
+              Edit Student Details
+            </h2>
+            <p className="mt-1 font-mono text-xs text-[#00d4ff]">{student.erpNumber.toUpperCase()}</p>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Close edit form" className="rounded-lg p-2 hover:bg-white/10">
+            <X className="h-4 w-4 text-white/60" />
+          </button>
+        </div>
+
+        <div>
+          <label htmlFor="edit-student-name" className="mb-1.5 block text-xs uppercase tracking-wider text-white/50">
+            Student Name
+          </label>
+          <input
+            id="edit-student-name"
+            autoFocus
+            required
+            maxLength={120}
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            className="w-full rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm text-white focus:border-[#00d4ff] focus:outline-none"
+          />
+        </div>
+
+        <div>
+          <label htmlFor="edit-student-section" className="mb-1.5 block text-xs uppercase tracking-wider text-white/50">
+            Division / Section
+          </label>
+          <select
+            id="edit-student-section"
+            value={section}
+            onChange={(event) => setSection(event.target.value as SectionCode)}
+            className="w-full rounded-xl border border-white/20 bg-[#0d1f3c] px-4 py-2.5 text-sm text-white focus:border-[#00d4ff] focus:outline-none"
+          >
+            {SECTIONS.map((value) => (
+              <option key={value} value={value}>Section {value}</option>
+            ))}
+          </select>
+        </div>
+
+        <p className="text-xs text-white/40">ERP/PRN is fixed because it identifies the student account and lab history.</p>
+        {error && <p role="alert" className="rounded-lg border border-red-400/30 bg-red-500/10 px-3 py-2 text-xs text-red-200">{error}</p>}
+
+        <div className="flex justify-end gap-3">
+          <button type="button" onClick={onClose} disabled={saving} className="rounded-xl border border-white/15 px-4 py-2 text-sm text-white/70 hover:bg-white/5 disabled:opacity-50">
+            Cancel
+          </button>
+          <button type="submit" disabled={saving || !name.trim()} className="inline-flex items-center gap-2 rounded-xl bg-[#00d4ff] px-4 py-2 text-sm font-semibold text-[#0a1628] disabled:opacity-50">
+            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+            Save Changes
+          </button>
+        </div>
+      </form>
+    </div>
   );
 }
 
@@ -919,326 +1174,301 @@ function ExperimentsTab({ students, activities }: ExperimentsTabProps) {
 // ─── Tab: Register Student ────────────────────────────────────────────────────
 
 function RegisterTab() {
-  const [name, setName] = useState('');
-  const [erp, setErp] = useState('');
-  const [section, setSection] = useState<Section>('A');
-  const [password, setPassword] = useState('');
-  const [showPwd, setShowPwd] = useState(false);
-  const [erpErr, setErpErr] = useState<string | null>(null);
-  const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
-  const [message, setMessage] = useState('');
+  const [manualName, setManualName] = useState('');
+  const [manualErp, setManualErp] = useState('');
+  const [manualSection, setManualSection] = useState<SectionCode>('A');
+  const [manualLoading, setManualLoading] = useState(false);
+  const [manualMessage, setManualMessage] = useState('');
+  const [manualError, setManualError] = useState('');
 
-  // Admin password inline banner
-  const [adminPwd, setAdminPwd] = useState(() => sessionStorage.getItem('admin_session_pwd') ?? '');
-  const [adminPwdInput, setAdminPwdInput] = useState('');
-  const adminPwdSet = adminPwd !== '';
+  const [division, setDivision] = useState<SectionCode | ''>('');
+  const [rows, setRows] = useState<Array<ParsedStudentRosterEntry & { saved?: boolean; error?: string }>>([]);
+  const [parsing, setParsing] = useState(false);
+  const [savingRows, setSavingRows] = useState(false);
+  const [importError, setImportError] = useState('');
+  const [importSummary, setImportSummary] = useState('');
 
-  function saveAdminPwd() {
-    if (!adminPwdInput) return;
-    sessionStorage.setItem('admin_session_pwd', adminPwdInput);
-    setAdminPwd(adminPwdInput);
-  }
+  const erpCounts = rows.reduce<Record<string, number>>((counts, row) => {
+    counts[row.erp] = (counts[row.erp] ?? 0) + 1;
+    return counts;
+  }, {});
+  const duplicateErps = new Set(
+    Object.entries(erpCounts).filter(([, count]) => count > 1).map(([erp]) => erp),
+  );
 
-  // Sync password to ERP
-  function handleErpChange(val: string) {
-    const up = val.toUpperCase();
-    setErp(up);
-    setPassword(up); // default = ERP
-    if (erpErr) validateErp(up);
-  }
-
-  function validateErp(val = erp) {
-    if (val && !ERP_REGEX.test(val)) {
-      setErpErr('Format: CO26PCR0340');
-    } else {
-      setErpErr(null);
+  async function handlePdfSelected(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    setRows([]);
+    setImportError('');
+    setImportSummary('');
+    if (!file.name.toLowerCase().endsWith('.pdf')) {
+      setImportError('Choose a PDF file.');
+      return;
     }
-  }
 
-  const year = erp.length >= 4 ? '20' + erp.slice(2, 4) : '';
-  const email = erp ? `${erp.toLowerCase()}@pccoer.edu.in` : '';
-  const rollNumber = erp.length >= 8 ? erp.slice(-4) : '';
-
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    validateErp();
-    if (!name || !erp || !password || erpErr || !adminPwdSet) return;
-    setStatus('loading');
-    setMessage('');
-
-    const erpUpper = erp.toUpperCase();
-    const emailAddr = `${erpUpper.toLowerCase()}@pccoer.edu.in`;
-    const roll = erpUpper.slice(-4);
-    const yr = '20' + erpUpper.slice(2, 4);
-
+    setParsing(true);
     try {
-      // Step 1: Create Firebase Auth account on secondary app (won't displace admin)
-      let idToken: string;
-      try {
-        const cred = await createUserWithEmailAndPassword(secondaryAuth, emailAddr, password);
-        idToken = await cred.user.getIdToken();
-      } catch (authErr) {
-        // If auth account already exists, sign in to get a valid token for Firestore write
-        if ((authErr as {code?: string}).code === 'auth/email-already-in-use') {
-          const { signInWithEmailAndPassword: signIn } = await import('firebase/auth');
-          const existing = await signIn(secondaryAuth, emailAddr, password);
-          idToken = await existing.user.getIdToken();
-        } else {
-          throw authErr;
-        }
-      }
-
-      // Step 2: Write Firestore doc via REST using the student's own token
-      const firestoreUrl = `https://firestore.googleapis.com/v1/projects/pccoer-chem/databases/(default)/documents/students/${erpUpper}`;
-      const patchResp = await fetch(firestoreUrl, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${idToken}`,
-        },
-        body: JSON.stringify({
-          fields: {
-            erpNumber: { stringValue: erpUpper },
-            name: { stringValue: name },
-            section: { stringValue: section },
-            rollNumber: { stringValue: roll },
-            year: { stringValue: yr },
-            email: { stringValue: emailAddr },
-            defaultPassword: { stringValue: erpUpper },
-            lastLogin: { nullValue: null },
-          },
-        }),
-      });
-
-      if (!patchResp.ok) {
-        // Firestore rules may require open access — fallback with no-auth write
-        await setDoc(doc(db, 'students', erpUpper), {
-          erpNumber: erpUpper,
-          name,
-          section,
-          rollNumber: roll,
-          year: yr,
-          email: emailAddr,
-          createdAt: serverTimestamp(),
-          lastLogin: null,
-          defaultPassword: erpUpper,
-        });
-      }
-
-      // Step 3: Sign secondary auth back out
-      await secondaryAuth.signOut().catch(() => {});
-
-      setStatus('success');
-      setMessage(`ERP: ${erpUpper} | Password: ${password} (default)`);
+      const entries = await extractStudentRosterFromPdf(file);
+      setRows(entries);
     } catch (err) {
-      setStatus('error');
-      setMessage(friendlyFirebaseError(err));
+      setImportError(friendlyFirebaseError(err));
+    } finally {
+      setParsing(false);
     }
   }
 
-  function resetForm() {
-    setName('');
-    setErp('');
-    setPassword('');
-    setErpErr(null);
-    setStatus('idle');
-    setMessage('');
+  function updateName(index: number, studentName: string) {
+    setRows((current) =>
+      current.map((row, rowIndex) =>
+        rowIndex === index ? { ...row, studentName, error: undefined } : row,
+      ),
+    );
+    setImportSummary('');
+  }
+
+  async function saveImportedRows() {
+    if (!division) {
+      setImportError('Select the class division for this roster before saving.');
+      return;
+    }
+    const invalidRow = rows.find((row) => !row.saved && !row.studentName.trim());
+    if (invalidRow) {
+      setImportError(`Enter a name for ${invalidRow.erp} before importing.`);
+      return;
+    }
+    if (duplicateErps.size > 0) {
+      setImportError('The PDF contains duplicate PRNs. Correct the duplicate rows before importing.');
+      return;
+    }
+
+    const pending = rows.filter((row) => !row.saved);
+    if (pending.length === 0) return;
+    const selectedDivision = division;
+    setSavingRows(true);
+    setImportError('');
+    setImportSummary('');
+    let imported = 0;
+    let failed = 0;
+
+    for (let start = 0; start < pending.length; start += 5) {
+      const group = pending.slice(start, start + 5);
+      const results: Array<{ erp: string; saved: boolean; error?: string }> = await Promise.all(
+        group.map(async (row) => {
+          const parsed = parseErp(row.erp);
+          if (!parsed.valid) return { erp: row.erp, saved: false, error: 'Invalid ERP / PRN format.' };
+          try {
+            await addSingleStudentToRoster({
+              department: parsed.department,
+              batchYear: parsed.batchYear,
+              rollNo: parsed.rollNo,
+              section: selectedDivision,
+              studentName: row.studentName.trim(),
+            });
+            return { erp: row.erp, saved: true };
+          } catch (err) {
+            return { erp: row.erp, saved: false, error: friendlyFirebaseError(err) };
+          }
+        }),
+      );
+      for (const result of results) {
+        if (result.saved) imported += 1;
+        else failed += 1;
+      }
+      setRows((current) =>
+        current.map((row) => {
+          const result = results.find((item) => item.erp === row.erp);
+          return result ? { ...row, saved: result.saved, error: result.error } : row;
+        }),
+      );
+      setImportSummary(`Imported ${imported} of ${pending.length}; ${failed} need attention.`);
+    }
+    setSavingRows(false);
+  }
+
+  async function handleManualSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    setManualLoading(true);
+    setManualMessage('');
+    setManualError('');
+    if (!manualName.trim()) {
+      setManualError('Enter the student name.');
+      setManualLoading(false);
+      return;
+    }
+    const parsed = parseErp(manualErp);
+    if (!parsed.valid) {
+      setManualError('Enter a valid PRN, for example CO26PCR0340.');
+      setManualLoading(false);
+      return;
+    }
+    try {
+      await addSingleStudentToRoster({
+        department: parsed.department,
+        batchYear: parsed.batchYear,
+        rollNo: parsed.rollNo,
+        section: manualSection,
+        studentName: manualName.trim(),
+      });
+      setManualMessage(`Registered ${parsed.erp}. The initial password is the ERP / PRN.`);
+      setManualName('');
+      setManualErp('');
+    } catch (err) {
+      setManualError(friendlyFirebaseError(err));
+    } finally {
+      setManualLoading(false);
+    }
   }
 
   return (
-    <div className="max-w-lg mx-auto space-y-5">
-      {/* Admin password banner */}
-      {!adminPwdSet && (
-        <div className="bg-amber-500/15 border border-amber-500/30 rounded-xl px-5 py-4">
-          <p className="text-xs text-amber-300 font-semibold mb-3">
-            Enter your admin password to enable student registration
+    <div className="mx-auto max-w-5xl space-y-6">
+      <section className="space-y-5 rounded-2xl border border-white/10 bg-white/5 p-6">
+        <div>
+          <h3 className="text-base font-semibold text-white">Import Students from PDF</h3>
+          <p className="mt-1 text-xs text-white/50">
+            Select the class division, upload a searchable roll-call PDF, review the extracted names, then import.
+            The PDF is processed locally in your browser.
           </p>
-          <div className="flex gap-3">
-            <input
-              type="password"
-              value={adminPwdInput}
-              onChange={(e) => setAdminPwdInput(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && saveAdminPwd()}
-              placeholder="Admin password"
-              className="flex-1 px-4 py-2 rounded-xl bg-white/10 border border-white/20 text-white placeholder-white/30 focus:outline-none focus:border-[#ffd700] text-sm"
-            />
-            <button
-              type="button"
-              onClick={saveAdminPwd}
-              className="px-4 py-2 rounded-xl bg-amber-500 text-[#0a1628] text-sm font-semibold cursor-pointer hover:bg-amber-400 transition-colors"
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-[1fr_2fr]">
+          <div>
+            <label htmlFor="roster-section" className="mb-1.5 block text-xs uppercase tracking-wider text-white/50">
+              Class Division
+            </label>
+            <select
+              id="roster-section"
+              value={division}
+              onChange={(event) => setDivision(event.target.value as SectionCode | '')}
+              disabled={parsing || savingRows || rows.some((row) => row.saved)}
+              className="w-full rounded-xl border border-white/20 bg-[#0d1f3c] px-4 py-2.5 text-sm text-white focus:border-[#00d4ff] focus:outline-none"
             >
-              Save
-            </button>
+              <option value="">Select a division…</option>
+              {SECTIONS.map((value) => <option key={value} value={value}>Division {value}</option>)}
+            </select>
           </div>
-        </div>
-      )}
-
-      {status === 'success' ? (
-        <div className="bg-white/5 border border-white/10 rounded-2xl p-8 text-center space-y-4">
-          <div className="inline-flex items-center justify-center w-14 h-14 rounded-full bg-green-500/20">
-            <CheckCircle className="w-7 h-7 text-green-400" />
-          </div>
-          <p className="text-green-300 font-medium">Student registered successfully!</p>
-          <div className="bg-black/30 rounded-xl px-5 py-3 font-mono text-sm text-[#00d4ff] break-all">
-            {message}
-          </div>
-          <p className="text-xs text-white/40">Share the ERP and password with the student.</p>
-          <button
-            type="button"
-            onClick={resetForm}
-            className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-[#00d4ff] to-[#0099cc] text-[#0a1628] text-sm font-semibold cursor-pointer"
-          >
-            Register Another
-          </button>
-        </div>
-      ) : (
-        <form
-          onSubmit={handleSubmit}
-          className="bg-white/5 border border-white/10 rounded-2xl p-6 space-y-5"
-        >
-          <h3 className="text-base font-semibold text-white">Register New Student</h3>
-
-          {/* Full Name */}
           <div>
-            <label className="block text-xs font-medium text-white/50 mb-1.5 uppercase tracking-wider">
-              Full Name
+            <label htmlFor="roster-pdf" className="mb-1.5 block text-xs uppercase tracking-wider text-white/50">
+              Roll-Call PDF
             </label>
             <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Suraj Sharma"
-              required
-              className="w-full px-4 py-2.5 rounded-xl bg-white/10 border border-white/20 text-white placeholder-white/30 focus:outline-none focus:border-[#00d4ff] focus:ring-2 focus:ring-[#00d4ff]/20 text-sm transition-all"
+              id="roster-pdf"
+              type="file"
+              accept="application/pdf,.pdf"
+              onChange={handlePdfSelected}
+              disabled={parsing || savingRows}
+              className="block w-full rounded-xl border border-white/20 bg-white/5 px-4 py-2 text-sm text-white file:mr-3 file:rounded-lg file:border-0 file:bg-[#00d4ff] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[#0a1628] disabled:opacity-50"
             />
+            <p className="mt-1.5 text-[11px] text-white/35">Searchable/text-based PDFs only; scanned images need OCR.</p>
           </div>
+        </div>
 
-          {/* ERP + Section */}
-          <div className="flex gap-3">
-            <div className="flex-1">
-              <label className="block text-xs font-medium text-white/50 mb-1.5 uppercase tracking-wider">
-                ERP Number
-              </label>
-              <input
-                type="text"
-                value={erp}
-                onChange={(e) => handleErpChange(e.target.value)}
-                onBlur={() => validateErp()}
-                placeholder="CO26PCR0340"
-                required
-                className="w-full px-4 py-2.5 rounded-xl bg-white/10 border border-white/20 text-white placeholder-white/30 focus:outline-none focus:border-[#00d4ff] text-sm font-mono transition-all"
-              />
-              {erpErr && <p className="mt-1 text-xs text-red-400">{erpErr}</p>}
-            </div>
-            <div className="w-32">
-              <label className="block text-xs font-medium text-white/50 mb-1.5 uppercase tracking-wider">
-                Section
-              </label>
-              <select
-                value={section}
-                onChange={(e) => setSection(e.target.value as Section)}
-                className="w-full px-3 py-2.5 rounded-xl bg-white/10 border border-white/20 text-white focus:outline-none focus:border-[#00d4ff] text-sm cursor-pointer"
-              >
-                {SECTIONS.map((s) => (
-                  <option key={s} value={s} className="bg-[#0d1f3c]">
-                    Section {s}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
+        {parsing && (
+          <p className="flex items-center gap-2 text-sm text-[#00d4ff]">
+            <Loader2 className="h-4 w-4 animate-spin" /> Reading PDF…
+          </p>
+        )}
+        {importError && <p role="alert" className="rounded-lg border border-red-400/30 bg-red-500/10 px-3 py-2 text-sm text-red-200">{importError}</p>}
+        {importSummary && <p role="status" className="text-sm text-green-300">{importSummary}</p>}
+        {duplicateErps.size > 0 && (
+          <p role="alert" className="text-sm text-amber-300">
+            Duplicate PRNs found: {Array.from(duplicateErps).join(', ')}. Remove or correct duplicate rows before saving.
+          </p>
+        )}
 
-          {/* Year (read-only) */}
-          <div>
-            <label className="block text-xs font-medium text-white/50 mb-1.5 uppercase tracking-wider">
-              Year (auto-derived)
-            </label>
-            <input
-              type="text"
-              value={year}
-              readOnly
-              placeholder="Derived from ERP"
-              className="w-full px-4 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white/50 text-sm font-mono"
-            />
-          </div>
-
-          {/* Password */}
-          <div>
-            <label className="block text-xs font-medium text-white/50 mb-1.5 uppercase tracking-wider">
-              Password (default = ERP)
-            </label>
-            <div className="relative">
-              <input
-                type={showPwd ? 'text' : 'password'}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Min 6 characters"
-                required
-                minLength={6}
-                className="w-full px-4 py-2.5 pr-11 rounded-xl bg-white/10 border border-white/20 text-white placeholder-white/30 focus:outline-none focus:border-[#00d4ff] text-sm transition-all"
-              />
+        {rows.length > 0 && (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm font-medium text-white">
+                Review {rows.length} extracted student{rows.length === 1 ? '' : 's'}
+                {division ? ` — assigned to Division ${division}` : ' — select a division before saving'}
+              </p>
               <button
                 type="button"
-                onClick={() => setShowPwd((v) => !v)}
-                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-white/40 hover:text-white transition-colors cursor-pointer"
+                onClick={saveImportedRows}
+                disabled={!division || savingRows || duplicateErps.size > 0 || rows.every((row) => row.saved)}
+                className="inline-flex items-center gap-2 rounded-xl bg-[#00d4ff] px-4 py-2 text-sm font-semibold text-[#0a1628] disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {showPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                {savingRows ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileUp className="h-4 w-4" />}
+                {savingRows ? 'Importing…' : 'Save Students'}
               </button>
             </div>
+            <div className="max-h-[28rem] overflow-auto rounded-xl border border-white/10">
+              <table className="w-full text-sm">
+                <thead className="sticky top-0 bg-[#0d1f3c] text-left text-xs uppercase tracking-wider text-white/45">
+                  <tr>
+                    <th className="px-4 py-3">PRN / ERP</th>
+                    <th className="px-4 py-3">Student Name (editable)</th>
+                    <th className="px-4 py-3">Result</th>
+                    <th className="px-4 py-3"><span className="sr-only">Remove</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((row, index) => (
+                    <tr key={`${row.erp}-${index}`} className="border-t border-white/5">
+                      <td className="whitespace-nowrap px-4 py-2 font-mono text-xs text-[#00d4ff]">{row.erp}</td>
+                      <td className="min-w-64 px-4 py-2">
+                        <input
+                          aria-label={`Student name for ${row.erp}`}
+                          value={row.studentName}
+                          onChange={(event) => updateName(index, event.target.value)}
+                          disabled={row.saved || savingRows}
+                          maxLength={120}
+                          className="w-full rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-sm text-white disabled:opacity-60"
+                        />
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-2 text-xs">
+                        {row.saved ? <span className="text-green-300">Saved</span> : row.error ? <span className="text-red-300">{row.error}</span> : <span className="text-white/35">Ready</span>}
+                      </td>
+                      <td className="px-4 py-2 text-right">
+                        <button
+                          type="button"
+                          aria-label={`Remove ${row.erp} from import`}
+                          onClick={() => setRows((current) => current.filter((_, rowIndex) => rowIndex !== index))}
+                          disabled={row.saved || savingRows}
+                          className="rounded-lg p-2 text-white/40 hover:bg-red-500/10 hover:text-red-300 disabled:opacity-30"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </section>
+
+      <form onSubmit={handleManualSubmit} className="space-y-5 rounded-2xl border border-white/10 bg-white/5 p-6">
+        <div>
+          <h3 className="text-base font-semibold text-white">Register One Student</h3>
+          <p className="mt-1 text-xs text-white/50">For individual additions, the initial password is the student’s ERP / PRN.</p>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <div>
+            <label htmlFor="manual-student-name" className="mb-1.5 block text-xs uppercase tracking-wider text-white/50">Full Name</label>
+            <input id="manual-student-name" required maxLength={120} value={manualName} onChange={(event) => setManualName(event.target.value)} className="w-full rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm text-white focus:border-[#00d4ff] focus:outline-none" />
           </div>
-
-          {/* ERP preview */}
-          {erp && !erpErr && (
-            <div className="px-4 py-3 rounded-xl bg-[#00d4ff]/10 border border-[#00d4ff]/20 text-xs text-white/70 space-y-1">
-              <p>
-                <span className="text-white/40">Email: </span>
-                <span className="font-mono text-[#00d4ff]">{email}</span>
-              </p>
-              <p>
-                <span className="text-white/40">Roll No: </span>
-                <span className="font-mono text-white">{rollNumber}</span>
-              </p>
-              <p>
-                <span className="text-white/40">Year: </span>
-                <span className="font-mono text-white">{year}</span>
-              </p>
-            </div>
-          )}
-
-          {/* Error */}
-          {status === 'error' && (
-            <div className="flex items-start gap-2 px-4 py-3 rounded-xl bg-red-500/20 border border-red-500/30 text-red-300 text-xs">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{message}</span>
-            </div>
-          )}
-
-          <button
-            type="submit"
-            disabled={
-              status === 'loading' ||
-              !name ||
-              !erp ||
-              !password ||
-              !!erpErr ||
-              !adminPwdSet
-            }
-            className="w-full py-3 rounded-xl bg-gradient-to-r from-[#ffd700] to-[#e6b800] text-[#0a1628] font-semibold text-sm flex items-center justify-center gap-2 hover:opacity-90 transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-          >
-            {status === 'loading' ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                Creating account…
-              </>
-            ) : (
-              <>
-                <UserPlus className="w-4 h-4" />
-                Register Student
-              </>
-            )}
-          </button>
-        </form>
-      )}
+          <div>
+            <label htmlFor="manual-student-erp" className="mb-1.5 block text-xs uppercase tracking-wider text-white/50">ERP / PRN</label>
+            <input id="manual-student-erp" required value={manualErp} onChange={(event) => setManualErp(event.target.value.toUpperCase())} placeholder="CO26PCR0340" className="w-full rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 font-mono text-sm text-white placeholder-white/30 focus:border-[#00d4ff] focus:outline-none" />
+          </div>
+          <div>
+            <label htmlFor="manual-student-section" className="mb-1.5 block text-xs uppercase tracking-wider text-white/50">Division</label>
+            <select id="manual-student-section" value={manualSection} onChange={(event) => setManualSection(event.target.value as SectionCode)} className="w-full rounded-xl border border-white/20 bg-[#0d1f3c] px-4 py-2.5 text-sm text-white focus:border-[#00d4ff] focus:outline-none">
+              {SECTIONS.map((value) => <option key={value} value={value}>Division {value}</option>)}
+            </select>
+          </div>
+        </div>
+        {manualError && <p role="alert" className="text-sm text-red-300">{manualError}</p>}
+        {manualMessage && <p role="status" className="text-sm text-green-300">{manualMessage}</p>}
+        <button type="submit" disabled={manualLoading} className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#ffd700] to-[#e6b800] px-5 py-2.5 text-sm font-semibold text-[#0a1628] disabled:opacity-50">
+          {manualLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserPlus className="h-4 w-4" />}
+          Register Student
+        </button>
+      </form>
     </div>
   );
 }
@@ -1250,6 +1480,7 @@ export function TeacherDashboard({ onLogout }: { onLogout: () => void }) {
   const [students, setStudents] = useState<StudentProfile[]>([]);
   const [activities, setActivities] = useState<ActivityDoc[]>([]);
   const [selectedStudent, setSelectedStudent] = useState<StudentProfile | null>(null);
+  const [editingStudent, setEditingStudent] = useState<StudentProfile | null>(null);
   const [studentActivities, setStudentActivities] = useState<ActivityDoc[]>([]);
   const [dataError, setDataError] = useState<string | null>(null);
   const panelOpenRef = useRef(false);
@@ -1334,6 +1565,31 @@ export function TeacherDashboard({ onLogout }: { onLogout: () => void }) {
     { id: 'register', label: 'Register Student', icon: <UserPlus className="w-4 h-4" /> },
   ];
 
+  function applyStudentUpdate(updatedStudent: StudentProfile) {
+    setStudents((current) =>
+      current.map((student) =>
+        student.erpNumber === updatedStudent.erpNumber ? updatedStudent : student,
+      ),
+    );
+    setSelectedStudent((current) =>
+      current?.erpNumber === updatedStudent.erpNumber ? updatedStudent : current,
+    );
+  }
+
+  async function deleteStudent(student: StudentProfile) {
+    await removeStudentFromRoster(student.erpNumber);
+    setStudents((current) =>
+      current.filter((entry) => entry.erpNumber !== student.erpNumber),
+    );
+    setSelectedStudent((current) =>
+      current?.erpNumber === student.erpNumber ? null : current,
+    );
+    setEditingStudent((current) =>
+      current?.erpNumber === student.erpNumber ? null : current,
+    );
+    setStudentActivities([]);
+  }
+
   return (
     <div className="min-h-screen w-screen bg-[#0a1628] text-white overflow-y-auto">
       {/* Sticky header */}
@@ -1415,7 +1671,20 @@ export function TeacherDashboard({ onLogout }: { onLogout: () => void }) {
         student={selectedStudent}
         activities={studentActivities}
         onClose={() => setSelectedStudent(null)}
+        onEdit={() => selectedStudent && setEditingStudent(selectedStudent)}
+        onStudentUpdated={applyStudentUpdate}
+        onDelete={deleteStudent}
       />
+      {editingStudent && (
+        <EditStudentDialog
+          student={editingStudent}
+          onClose={() => setEditingStudent(null)}
+          onSaved={(updatedStudent) => {
+            applyStudentUpdate(updatedStudent);
+            setEditingStudent(null);
+          }}
+        />
+      )}
     </div>
   );
 }
