@@ -1,0 +1,6 @@
+{
+  "name": "PCCOER Virtual Chemistry Lab",
+  "description": "Physically based 3D Engineering Chemistry Virtual Laboratory for PCET's Pimpri Chinchwad College of Engineering & Research (PCCOER), featuring accurate borosilicate glassware, analytical instrumentation, and empirical chemical simulations.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

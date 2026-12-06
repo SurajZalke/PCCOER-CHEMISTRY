@@ -1,0 +1,492 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized faculty/admin profile record verified with secret registration code.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "subject": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "divisions": {
+          "type": "array"
+        },
+        "department": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin"]
+        },
+        "verifiedCodeHash": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "name", "subject", "divisions", "department", "role", "verifiedCodeHash", "createdAt"]
+    },
+    "StudentRoster": {
+      "title": "StudentRoster",
+      "description": "Teacher-registered student ERP entry with aggregated lab telemetry.",
+      "type": "object",
+      "properties": {
+        "erp": {
+          "type": "string",
+          "minLength": 11,
+          "maxLength": 16,
+          "pattern": "^[A-Z]{2,4}[0-9]{2}PCR[0-9]{4}$"
+        },
+        "department": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 8,
+          "pattern": "^[A-Z]{2,4}$"
+        },
+        "batchYear": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 2,
+          "pattern": "^[0-9]{2}$"
+        },
+        "instituteCode": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 3,
+          "pattern": "^PCR$"
+        },
+        "rollNo": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 4,
+          "pattern": "^[0-9]{4}$"
+        },
+        "section": {
+          "type": "string",
+          "enum": ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"]
+        },
+        "studentName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "studentKey": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 64
+        },
+        "authCredHash": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64
+        },
+        "usingDefaultPassword": {
+          "type": "boolean"
+        },
+        "experimentsCompleted": {
+          "type": "number"
+        },
+        "totalActions": {
+          "type": "number"
+        },
+        "totalReadings": {
+          "type": "number"
+        },
+        "handsOnActions": {
+          "type": "number"
+        },
+        "consoleActions": {
+          "type": "number"
+        },
+        "lastExperimentId": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "lastActivitySummary": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "lastSyncNonce": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "lastSyncProof": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "erp",
+        "department",
+        "batchYear",
+        "instituteCode",
+        "rollNo",
+        "section",
+        "studentName",
+        "studentKey",
+        "authCredHash",
+        "usingDefaultPassword",
+        "experimentsCompleted",
+        "totalActions",
+        "totalReadings",
+        "handsOnActions",
+        "consoleActions",
+        "lastExperimentId",
+        "lastActivitySummary",
+        "lastSyncNonce",
+        "lastSyncProof",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ErpCredential": {
+      "title": "ErpCredential",
+      "description": "SHA-256 keyed credential lookup record provisioned solely by Teacher Admin.",
+      "type": "object",
+      "properties": {
+        "credHash": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64
+        },
+        "erp": {
+          "type": "string",
+          "pattern": "^[A-Z]{2,4}[0-9]{2}PCR[0-9]{4}$"
+        },
+        "department": {
+          "type": "string"
+        },
+        "batchYear": {
+          "type": "string"
+        },
+        "rollNo": {
+          "type": "string"
+        },
+        "section": {
+          "type": "string",
+          "enum": ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"]
+        },
+        "studentName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "studentKey": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 64
+        },
+        "usingDefaultPassword": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "credHash",
+        "erp",
+        "department",
+        "batchYear",
+        "rollNo",
+        "section",
+        "studentName",
+        "studentKey",
+        "usingDefaultPassword",
+        "updatedAt"
+      ]
+    },
+    "StudentSessionVault": {
+      "title": "StudentSessionVault",
+      "description": "Student observation resume state keyed by unguessable session key.",
+      "type": "object",
+      "properties": {
+        "studentKey": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 64
+        },
+        "erp": {
+          "type": "string",
+          "pattern": "^[A-Z]{2,4}[0-9]{2}PCR[0-9]{4}$"
+        },
+        "completedExperimentIds": {
+          "type": "array"
+        },
+        "observationsByExp": {
+          "type": "object"
+        },
+        "statsByExp": {
+          "type": "object"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["studentKey", "erp", "completedExperimentIds", "observationsByExp", "statsByExp", "updatedAt"]
+    },
+    "LabShareLink": {
+      "title": "LabShareLink",
+      "description": "Teacher-generated share link and QR assignment locking students to a single experiment.",
+      "type": "object",
+      "properties": {
+        "shareCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 16,
+          "pattern": "^[A-Z0-9]+$"
+        },
+        "experimentId": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "experimentNumber": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "experimentTitle": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "restrictedSection": {
+          "type": "string",
+          "enum": ["ALL", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J"]
+        },
+        "titleNote": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "shareCode",
+        "experimentId",
+        "experimentNumber",
+        "experimentTitle",
+        "restrictedSection",
+        "titleNote",
+        "active",
+        "createdByUid",
+        "createdAt"
+      ]
+    },
+    "StudentExperimentProgress": {
+      "title": "StudentExperimentProgress",
+      "description": "Per-experiment telemetry, method breakdown, apparatus readings, and observation rows for a student ERP.",
+      "type": "object",
+      "properties": {
+        "erp": {
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^[A-Z]{2,4}[0-9]{2}PCR[0-9]{4}$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "experimentId": {
+          "type": "string",
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "experimentNumber": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "experimentTitle": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "status": {
+          "type": "string",
+          "enum": ["not_started", "in_progress", "completed"]
+        },
+        "durationSec": {
+          "type": "number"
+        },
+        "dragDropCount": {
+          "type": "number"
+        },
+        "pipetteTransfersCount": {
+          "type": "number"
+        },
+        "buttonClicksCount": {
+          "type": "number"
+        },
+        "samplePresetLabel": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "resultSummary": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "apparatusSummary": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "keyMetrics": {
+          "type": "object"
+        },
+        "observations": {
+          "type": "array"
+        },
+        "startedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "erp",
+        "ownerUid",
+        "experimentId",
+        "experimentNumber",
+        "experimentTitle",
+        "status",
+        "durationSec",
+        "dragDropCount",
+        "pipetteTransfersCount",
+        "buttonClicksCount",
+        "samplePresetLabel",
+        "resultSummary",
+        "apparatusSummary",
+        "keyMetrics",
+        "observations",
+        "startedAt",
+        "updatedAt"
+      ]
+    },
+    "StudentActionLog": {
+      "title": "StudentActionLog",
+      "description": "Immutable chronological log of a physical 3D interaction or console action performed by a student.",
+      "type": "object",
+      "properties": {
+        "erp": {
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^[A-Z]{2,4}[0-9]{2}PCR[0-9]{4}$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "experimentId": {
+          "type": "string",
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "experimentNumber": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "actionType": {
+          "type": "string",
+          "enum": [
+            "drag_drop",
+            "pipette",
+            "valve_control",
+            "instrument",
+            "reading_recorded",
+            "console_button"
+          ]
+        },
+        "method": {
+          "type": "string",
+          "enum": ["3d_bench", "console_ui"]
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "details": {
+          "type": "string",
+          "maxLength": 320
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "erp",
+        "ownerUid",
+        "experimentId",
+        "experimentNumber",
+        "actionType",
+        "method",
+        "summary",
+        "details",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin / instructor role registry."
+    },
+    "/students/{erpId}": {
+      "schema": { "$ref": "#/entities/StudentRoster" },
+      "description": "Teacher-registered section-wise student ERP roster and aggregated telemetry."
+    },
+    "/erpAuth/{credHash}": {
+      "schema": { "$ref": "#/entities/ErpCredential" },
+      "description": "Hashed ERP + password credential lookup provisioned only by Teacher Admin."
+    },
+    "/erpSessions/{studentKey}": {
+      "schema": { "$ref": "#/entities/StudentSessionVault" },
+      "description": "Student observation resume state keyed by session token."
+    },
+    "/labShares/{shareCode}": {
+      "schema": { "$ref": "#/entities/LabShareLink" },
+      "description": "Teacher-created experiment share links and QR codes locking students to one experiment."
+    },
+    "/students/{erpId}/experiments/{experimentId}": {
+      "schema": { "$ref": "#/entities/StudentExperimentProgress" },
+      "description": "Per-experiment readings, completion status, and method breakdown for each student ERP."
+    },
+    "/students/{erpId}/actions/{actionId}": {
+      "schema": { "$ref": "#/entities/StudentActionLog" },
+      "description": "Chronological step-by-step lab activity log for each student ERP."
+    }
+  }
+}

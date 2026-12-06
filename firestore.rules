@@ -1,0 +1,403 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Shared Security & Schema Primitives ----
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidHex64(val) {
+      return val is string && val.size() == 64 && val.matches('^[a-f0-9]{64}$');
+    }
+
+    function isValidSessionKey(key) {
+      return key is string && key.size() >= 32 && key.size() <= 64 && key.matches('^[a-f0-9]{32,64}$');
+    }
+
+    function isValidShareCode(code) {
+      return code is string && code.size() >= 6 && code.size() <= 16 && code.matches('^[A-Z0-9]+$');
+    }
+
+    function isValidErp(erp) {
+      return erp is string && erp.size() >= 11 && erp.size() <= 16 && erp.matches('^[A-Z]{2,4}[0-9]{2}PCR[0-9]{4}$');
+    }
+
+    function isValidDivision(div) {
+      return div in ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'];
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function studentDoc(erpId) {
+      return get(/databases/$(database)/documents/students/$(erpId));
+    }
+
+    function isValidStudentKey(erpId, key) {
+      return isValidErp(erpId) &&
+        isValidSessionKey(key) &&
+        exists(/databases/$(database)/documents/students/$(erpId)) &&
+        studentDoc(erpId).data.studentKey == key;
+    }
+
+    // ---- Entity Validation Helpers ----
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['uid', 'name', 'subject', 'divisions', 'department', 'role', 'verifiedCodeHash', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'name', 'subject', 'divisions', 'department', 'role', 'verifiedCodeHash', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 120 &&
+        data.divisions is list && data.divisions.size() >= 1 && data.divisions.size() <= 10 &&
+        isValidDivision(data.divisions[0]) &&
+        data.department is string && data.department.size() >= 1 && data.department.size() <= 32 &&
+        data.role == 'admin' &&
+        isValidHex64(data.verifiedCodeHash) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidStudentRoster(data) {
+      return data.keys().hasAll([
+          'erp', 'department', 'batchYear', 'instituteCode', 'rollNo', 'section',
+          'studentName', 'studentKey', 'authCredHash', 'usingDefaultPassword',
+          'experimentsCompleted', 'totalActions', 'totalReadings',
+          'handsOnActions', 'consoleActions', 'lastExperimentId',
+          'lastActivitySummary', 'lastSyncNonce', 'lastSyncProof', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'erp', 'department', 'batchYear', 'instituteCode', 'rollNo', 'section',
+          'studentName', 'studentKey', 'authCredHash', 'usingDefaultPassword',
+          'experimentsCompleted', 'totalActions', 'totalReadings',
+          'handsOnActions', 'consoleActions', 'lastExperimentId',
+          'lastActivitySummary', 'lastSyncNonce', 'lastSyncProof', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidErp(data.erp) &&
+        data.department is string && data.department.size() >= 2 && data.department.size() <= 8 && data.department.matches('^[A-Z]{2,4}$') &&
+        data.batchYear is string && data.batchYear.size() == 2 && data.batchYear.matches('^[0-9]{2}$') &&
+        data.instituteCode == 'PCR' &&
+        data.rollNo is string && data.rollNo.size() == 4 && data.rollNo.matches('^[0-9]{4}$') &&
+        isValidDivision(data.section) &&
+        data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120 &&
+        isValidSessionKey(data.studentKey) &&
+        isValidHex64(data.authCredHash) &&
+        data.usingDefaultPassword is bool &&
+        data.experimentsCompleted is number && data.experimentsCompleted >= 0 && data.experimentsCompleted <= 10 &&
+        data.totalActions is number && data.totalActions >= 0 && data.totalActions <= 100000 &&
+        data.totalReadings is number && data.totalReadings >= 0 && data.totalReadings <= 10000 &&
+        data.handsOnActions is number && data.handsOnActions >= 0 && data.handsOnActions <= 100000 &&
+        data.consoleActions is number && data.consoleActions >= 0 && data.consoleActions <= 100000 &&
+        data.lastExperimentId is string && data.lastExperimentId.size() <= 40 &&
+        data.lastActivitySummary is string && data.lastActivitySummary.size() <= 200 &&
+        data.lastSyncNonce is string && data.lastSyncNonce.size() <= 40 &&
+        data.lastSyncProof is string && data.lastSyncProof.size() <= 64 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidErpCredential(data) {
+      return data.keys().hasAll([
+          'credHash', 'erp', 'department', 'batchYear', 'rollNo', 'section',
+          'studentName', 'studentKey', 'usingDefaultPassword', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'credHash', 'erp', 'department', 'batchYear', 'rollNo', 'section',
+          'studentName', 'studentKey', 'usingDefaultPassword', 'updatedAt'
+        ]) &&
+        isValidHex64(data.credHash) &&
+        isValidErp(data.erp) &&
+        data.department is string && data.department.size() >= 2 && data.department.size() <= 8 &&
+        data.batchYear is string && data.batchYear.size() == 2 &&
+        data.rollNo is string && data.rollNo.size() == 4 &&
+        isValidDivision(data.section) &&
+        data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120 &&
+        isValidSessionKey(data.studentKey) &&
+        data.usingDefaultPassword is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSessionVault(data) {
+      return data.keys().hasAll(['studentKey', 'erp', 'completedExperimentIds', 'observationsByExp', 'statsByExp', 'updatedAt']) &&
+        data.keys().hasOnly(['studentKey', 'erp', 'completedExperimentIds', 'observationsByExp', 'statsByExp', 'updatedAt']) &&
+        isValidSessionKey(data.studentKey) &&
+        isValidErp(data.erp) &&
+        data.completedExperimentIds is list && data.completedExperimentIds.size() <= 10 &&
+        data.observationsByExp is map && data.observationsByExp.keys().size() <= 10 &&
+        data.statsByExp is map && data.statsByExp.keys().size() <= 10 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLabShare(data) {
+      return data.keys().hasAll([
+          'shareCode', 'experimentId', 'experimentNumber', 'experimentTitle',
+          'restrictedSection', 'titleNote', 'active', 'createdByUid', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'shareCode', 'experimentId', 'experimentNumber', 'experimentTitle',
+          'restrictedSection', 'titleNote', 'active', 'createdByUid', 'createdAt'
+        ]) &&
+        isValidShareCode(data.shareCode) &&
+        isValidId(data.experimentId) && data.experimentId.size() <= 40 &&
+        data.experimentNumber is string && data.experimentNumber.size() >= 1 && data.experimentNumber.size() <= 20 &&
+        data.experimentTitle is string && data.experimentTitle.size() >= 1 && data.experimentTitle.size() <= 160 &&
+        (data.restrictedSection == 'ALL' || isValidDivision(data.restrictedSection)) &&
+        data.titleNote is string && data.titleNote.size() <= 160 &&
+        data.active is bool &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidExperimentProgress(data) {
+      return data.keys().hasAll([
+          'erp', 'ownerUid', 'experimentId', 'experimentNumber', 'experimentTitle',
+          'status', 'durationSec', 'dragDropCount', 'pipetteTransfersCount',
+          'buttonClicksCount', 'samplePresetLabel', 'resultSummary',
+          'apparatusSummary', 'keyMetrics', 'observations', 'startedAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'erp', 'ownerUid', 'experimentId', 'experimentNumber', 'experimentTitle',
+          'status', 'durationSec', 'dragDropCount', 'pipetteTransfersCount',
+          'buttonClicksCount', 'samplePresetLabel', 'resultSummary',
+          'apparatusSummary', 'keyMetrics', 'observations', 'startedAt', 'updatedAt'
+        ]) &&
+        isValidErp(data.erp) &&
+        isValidId(data.ownerUid) &&
+        isValidId(data.experimentId) && data.experimentId.size() <= 40 &&
+        data.experimentNumber is string && data.experimentNumber.size() >= 1 && data.experimentNumber.size() <= 20 &&
+        data.experimentTitle is string && data.experimentTitle.size() >= 1 && data.experimentTitle.size() <= 160 &&
+        data.status in ['not_started', 'in_progress', 'completed'] &&
+        data.durationSec is number && data.durationSec >= 0 && data.durationSec <= 86400 &&
+        data.dragDropCount is number && data.dragDropCount >= 0 && data.dragDropCount <= 10000 &&
+        data.pipetteTransfersCount is number && data.pipetteTransfersCount >= 0 && data.pipetteTransfersCount <= 10000 &&
+        data.buttonClicksCount is number && data.buttonClicksCount >= 0 && data.buttonClicksCount <= 10000 &&
+        data.samplePresetLabel is string && data.samplePresetLabel.size() <= 80 &&
+        data.resultSummary is string && data.resultSummary.size() <= 240 &&
+        data.apparatusSummary is string && data.apparatusSummary.size() <= 400 &&
+        data.keyMetrics is map && data.keyMetrics.keys().size() <= 24 &&
+        data.observations is list && data.observations.size() <= 50 &&
+        (data.observations.size() == 0 || data.observations[0] is map) &&
+        data.startedAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidActionLog(data) {
+      return data.keys().hasAll([
+          'erp', 'ownerUid', 'experimentId', 'experimentNumber',
+          'actionType', 'method', 'summary', 'details', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'erp', 'ownerUid', 'experimentId', 'experimentNumber',
+          'actionType', 'method', 'summary', 'details', 'createdAt'
+        ]) &&
+        isValidErp(data.erp) &&
+        isValidId(data.ownerUid) &&
+        isValidId(data.experimentId) && data.experimentId.size() <= 40 &&
+        data.experimentNumber is string && data.experimentNumber.size() >= 1 && data.experimentNumber.size() <= 20 &&
+        data.actionType in ['drag_drop', 'pipette', 'valve_control', 'instrument', 'reading_recorded', 'console_button'] &&
+        data.method in ['3d_bench', 'console_ui'] &&
+        data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 240 &&
+        data.details is string && data.details.size() <= 320 &&
+        data.createdAt is timestamp;
+    }
+
+    // ---- Collection Rules ----
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isAdmin() || (isSignedIn() && request.auth.uid == uid));
+      allow list: if isAdmin();
+      allow create: if isValidId(uid) &&
+        isSignedIn() &&
+        request.auth.uid == uid &&
+        isValidAdminUser(incoming()) &&
+        incoming().uid == uid &&
+        incoming().verifiedCodeHash == 'b97529a3cb957ac5a2d62e0e545b40410c426e3febb028f7cf9250ac32458fb5' &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(uid) &&
+        isAdmin() &&
+        request.auth.uid == uid &&
+        isValidAdminUser(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().role == 'admin' &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          (!('verifiedCodeHash' in existing().keys()) && incoming().verifiedCodeHash == 'b97529a3cb957ac5a2d62e0e545b40410c426e3febb028f7cf9250ac32458fb5') ||
+          ('verifiedCodeHash' in existing().keys() && incoming().verifiedCodeHash == existing().verifiedCodeHash)
+        );
+      allow delete: if false;
+    }
+
+    // Hashed credential records created solely by Teacher Admin
+    match /erpAuth/{credHash} {
+      allow get: if isValidHex64(credHash);
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidHex64(credHash) &&
+        isValidErpCredential(incoming()) &&
+        incoming().credHash == credHash &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidHex64(credHash) &&
+        isValidErpCredential(incoming()) &&
+        incoming().credHash == credHash &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidHex64(credHash);
+    }
+
+    // Student session resume vault keyed by unguessable 32-char studentKey
+    match /erpSessions/{studentKey} {
+      allow get: if isValidSessionKey(studentKey);
+      allow list: if false;
+      allow create, update: if isValidSessionKey(studentKey) &&
+        isValidSessionVault(incoming()) &&
+        incoming().studentKey == studentKey &&
+        isValidStudentKey(incoming().erp, studentKey) &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin();
+    }
+
+    // Teacher-shared single-experiment links & QR codes
+    match /labShares/{shareCode} {
+      allow get: if isValidShareCode(shareCode);
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidShareCode(shareCode) &&
+        isValidLabShare(incoming()) &&
+        incoming().shareCode == shareCode &&
+        incoming().createdAt == request.time;
+      allow update: if isAdmin() &&
+        isValidShareCode(shareCode) &&
+        isValidLabShare(incoming()) &&
+        incoming().shareCode == existing().shareCode &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidShareCode(shareCode);
+    }
+
+    // Teacher-registered Student Roster & Telemetry (Zero self-registration)
+    match /students/{erpId} {
+      allow get, list: if isAdmin();
+
+      allow create: if isValidErp(erpId) &&
+        isAdmin() &&
+        isValidStudentRoster(incoming()) &&
+        incoming().erp == erpId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidErp(erpId) &&
+        isValidStudentRoster(incoming()) &&
+        incoming().updatedAt == request.time &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().erp == existing().erp &&
+        incoming().department == existing().department &&
+        incoming().batchYear == existing().batchYear &&
+        incoming().instituteCode == existing().instituteCode &&
+        incoming().rollNo == existing().rollNo && (
+          isAdmin() ||
+          (
+            // Owning student proves possession of unguessable studentKey via fresh nonce + SHA-256 Base64 digest
+            isValidSessionKey(existing().studentKey) &&
+            incoming().studentKey == existing().studentKey &&
+            incoming().authCredHash == existing().authCredHash &&
+            incoming().usingDefaultPassword == existing().usingDefaultPassword &&
+            incoming().section == existing().section &&
+            incoming().studentName == existing().studentName &&
+            incoming().lastSyncNonce.size() >= 6 &&
+            incoming().lastSyncNonce != existing().lastSyncNonce &&
+            incoming().lastSyncProof == hashing.sha256((existing().studentKey + ':' + incoming().lastSyncNonce).toUtf8()).toBase64() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'experimentsCompleted',
+              'totalActions',
+              'totalReadings',
+              'handsOnActions',
+              'consoleActions',
+              'lastExperimentId',
+              'lastActivitySummary',
+              'lastSyncNonce',
+              'lastSyncProof',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidErp(erpId) && isAdmin();
+
+      // Per-experiment telemetry & readings
+      match /experiments/{experimentId} {
+        allow get, list: if isAdmin();
+
+        allow create: if isValidErp(erpId) &&
+          isValidId(experimentId) &&
+          isValidExperimentProgress(incoming()) &&
+          incoming().erp == erpId &&
+          incoming().experimentId == experimentId &&
+          incoming().startedAt == request.time &&
+          incoming().updatedAt == request.time && (
+            isAdmin() ||
+            isValidStudentKey(erpId, incoming().ownerUid)
+          );
+
+        allow update: if isValidErp(erpId) &&
+          isValidId(experimentId) &&
+          isValidExperimentProgress(incoming()) &&
+          incoming().erp == existing().erp &&
+          incoming().experimentId == existing().experimentId &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().startedAt == existing().startedAt &&
+          incoming().updatedAt == request.time && (
+            isAdmin() ||
+            (
+              isValidStudentKey(erpId, existing().ownerUid) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'status',
+                'durationSec',
+                'dragDropCount',
+                'pipetteTransfersCount',
+                'buttonClicksCount',
+                'samplePresetLabel',
+                'resultSummary',
+                'apparatusSummary',
+                'keyMetrics',
+                'observations',
+                'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isValidErp(erpId) && isValidId(experimentId) && isAdmin();
+      }
+
+      // Chronological immutable step log
+      match /actions/{actionId} {
+        allow get, list: if isAdmin();
+
+        allow create: if isValidErp(erpId) &&
+          isValidId(actionId) &&
+          isValidActionLog(incoming()) &&
+          incoming().erp == erpId &&
+          incoming().createdAt == request.time && (
+            isAdmin() ||
+            isValidStudentKey(erpId, incoming().ownerUid)
+          );
+
+        allow update: if false;
+        allow delete: if isValidErp(erpId) && isValidId(actionId) && isAdmin();
+      }
+    }
+  }
+}
