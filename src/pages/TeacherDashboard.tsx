@@ -118,11 +118,49 @@ function friendlyFirebaseError(err: unknown): string {
     if (code === 'auth/network-request-failed')
       return 'Network error. Check your internet connection.';
     if (code === 'permission-denied' || code === 'firestore/permission-denied')
-      return '⚠ Firestore rules are blocking writes. Go to Firebase Console → Firestore → Rules and set: allow read, write: if request.auth != null;';
+      return 'Firestore access was denied. Sign in with an administrator account and verify the database rules allow this operation.';
   }
   if (String((err as Error)?.message).includes('permission') || String((err as Error)?.message).includes('Permission'))
-    return '⚠ Firestore permission denied. Update Firestore Rules in Firebase Console → Firestore Database → Rules to: allow read, write: if request.auth != null;';
+    return 'Firestore access was denied. Sign in with an administrator account and verify the database rules allow this operation.';
   return String((err as Error)?.message ?? 'Unknown error');
+}
+
+function normalizeStudentProfile(
+  id: string,
+  data: Record<string, unknown>,
+): StudentProfile {
+  const erpNumber =
+    typeof data.erp === 'string'
+      ? data.erp
+      : typeof data.erpNumber === 'string'
+        ? data.erpNumber
+        : id;
+
+  return {
+    erpNumber,
+    name:
+      typeof data.studentName === 'string'
+        ? data.studentName
+        : typeof data.name === 'string'
+          ? data.name
+          : '',
+    section: typeof data.section === 'string' ? data.section : '',
+    rollNumber:
+      typeof data.rollNo === 'string'
+        ? data.rollNo
+        : typeof data.rollNumber === 'string'
+          ? data.rollNumber
+          : '',
+    year:
+      typeof data.batchYear === 'string'
+        ? data.batchYear
+        : typeof data.year === 'string'
+          ? data.year
+          : '',
+    email: typeof data.email === 'string' ? data.email : '',
+    createdAt: data.createdAt,
+    lastLogin: data.lastLogin,
+  };
 }
 
 function expShortTitle(id: string): string {
@@ -1213,15 +1251,20 @@ export function TeacherDashboard({ onLogout }: { onLogout: () => void }) {
   const [activities, setActivities] = useState<ActivityDoc[]>([]);
   const [selectedStudent, setSelectedStudent] = useState<StudentProfile | null>(null);
   const [studentActivities, setStudentActivities] = useState<ActivityDoc[]>([]);
+  const [dataError, setDataError] = useState<string | null>(null);
   const panelOpenRef = useRef(false);
 
   // Real-time students
   useEffect(() => {
-    const unsub = onSnapshot(collection(db, 'students'), (snap) => {
-      const docs: StudentProfile[] = [];
-      snap.forEach((d) => docs.push(d.data() as StudentProfile));
-      setStudents(docs);
-    });
+    const unsub = onSnapshot(
+      collection(db, 'students'),
+      (snap) => {
+        setStudents(snap.docs.map((d) => normalizeStudentProfile(d.id, d.data())));
+      },
+      (err) => {
+        setDataError(`Unable to load students: ${friendlyFirebaseError(err)}`);
+      },
+    );
     return unsub;
   }, []);
 
@@ -1235,14 +1278,17 @@ export function TeacherDashboard({ onLogout }: { onLogout: () => void }) {
           const data = d.data();
           docs.push({
             id: d.id,
-            erpNumber: data.erpNumber as string,
-            experimentId: data.experimentId as string,
-            action: data.action as string,
+            erpNumber: String(data.erpNumber ?? data.erp ?? ''),
+            experimentId: String(data.experimentId ?? ''),
+            action: String(data.action ?? ''),
             details: ((data.details ?? {}) as unknown) as Record<string, unknown>,
             timestamp: data.timestamp instanceof Timestamp ? data.timestamp : null,
           });
         });
         setActivities(docs);
+      },
+      (err) => {
+        setDataError(`Unable to load activity history: ${friendlyFirebaseError(err)}`);
       },
     );
     return unsub;
@@ -1267,14 +1313,16 @@ export function TeacherDashboard({ onLogout }: { onLogout: () => void }) {
         const data = d.data();
         docs.push({
           id: d.id,
-          erpNumber: data.erpNumber as string,
-          experimentId: data.experimentId as string,
-          action: data.action as string,
+          erpNumber: String(data.erpNumber ?? data.erp ?? ''),
+          experimentId: String(data.experimentId ?? ''),
+          action: String(data.action ?? ''),
           details: ((data.details ?? {}) as unknown) as Record<string, unknown>,
           timestamp: data.timestamp instanceof Timestamp ? data.timestamp : null,
         });
       });
       setStudentActivities(docs);
+    }, (err) => {
+      setDataError(`Unable to load this student's activity: ${friendlyFirebaseError(err)}`);
     });
     return unsub;
   }, [selectedStudent]);
@@ -1338,6 +1386,14 @@ export function TeacherDashboard({ onLogout }: { onLogout: () => void }) {
       </header>
 
       <main className="max-w-7xl mx-auto px-6 py-8">
+        {dataError && (
+          <div
+            role="alert"
+            className="mb-6 rounded-xl border border-red-400/30 bg-red-500/10 px-4 py-3 text-sm text-red-200"
+          >
+            {dataError}
+          </div>
+        )}
         {activeTab === 'overview' && (
           <OverviewTab students={students} activities={activities} />
         )}

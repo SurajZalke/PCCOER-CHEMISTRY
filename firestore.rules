@@ -399,5 +399,11 @@ service cloud.firestore {
         allow delete: if isValidErp(erpId) && isValidId(actionId) && isAdmin();
       }
     }
+
+    // Legacy teacher activity feed; never allow client writes to this collection.
+    match /studentActivity/{activityId} {
+      allow get, list: if isAdmin();
+      allow create, update, delete: if false;
+    }
   }
 }
