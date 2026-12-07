@@ -198,7 +198,7 @@ export function AuthPortal({
   };
 
   return (
-    <div className="min-h-screen w-screen overflow-y-auto bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
+    <div className="h-dvh min-h-0 w-full overflow-y-auto overscroll-y-contain touch-pan-y bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
       <header className="h-14 px-6 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-3">
           <span className="text-base font-bold tracking-tight text-slate-900 dark:text-white">
