@@ -23,6 +23,7 @@ import {
   computeColorimeterReadings,
   computeExp3Ph,
   computeExp5Conductance,
+  computeElectroplatingStats,
   computeQuantumDotOpticalProps,
   isExp1EndpointReading,
   isExperimentCaptureComplete,
@@ -879,6 +880,41 @@ export default function App() {
         const cond = Number(computeExp5Conductance(prev.buretteVolumeAdded, prev.samplePresetIndex).toFixed(2));
         newRow = { volume: vol, conductance: cond };
         readingText = `NaOH = ${vol.toFixed(1)} mL -> ${cond.toFixed(2)} mS`;
+      } else if (id === 'exp8_coal_proximate') {
+        if (!prev.coalSampleAdded) return prev;
+        const stageLabel =
+          prev.coalStage === 'initial'
+            ? 'Weighing (W₂)'
+            : prev.coalStage === 'oven_110'
+            ? 'Moisture (W₃)'
+            : prev.coalStage === 'furnace_920'
+            ? 'Volatile Matter (W₄)'
+            : prev.coalStage === 'furnace_750'
+            ? 'Ash (W₅)'
+            : 'Final';
+        newRow = {
+          stage: stageLabel,
+          tempC: prev.chamberTempC,
+          massG: Number(prev.crucibleCurrentMassG.toFixed(4)),
+        };
+        readingText = `${stageLabel}: ${prev.crucibleCurrentMassG.toFixed(4)} g @ ${prev.chamberTempC} °C`;
+      } else if (id === 'exp9_electroplating') {
+        const stats = computeElectroplatingStats(prev);
+        newRow = {
+          timeMin: Number(prev.platingTimeMin.toFixed(1)),
+          voltageV: prev.platingVoltageV,
+          currentA: Number(stats.currentA.toFixed(3)),
+          massG: Number((prev.initialCathodeMassG + stats.depositedMassG).toFixed(4)),
+        };
+        readingText = `t=${prev.platingTimeMin.toFixed(1)} min, I=${stats.currentA.toFixed(3)} A, Δm=${stats.depositedMassG.toFixed(4)} g`;
+      } else if (id === 'exp10_quantum_dots') {
+        const qd = computeQuantumDotOpticalProps(prev.qdReactionTimeMin ?? 0);
+        newRow = {
+          step: prev.qdStep,
+          diameterNm: Number(qd.diameterNm.toFixed(2)),
+          emissionNm: Math.round(qd.emissionNm),
+        };
+        readingText = `${prev.qdStep}: ${qd.diameterNm.toFixed(2)} nm, λ=${Math.round(qd.emissionNm)} nm`;
       }
 
       if (!newRow) return prev;

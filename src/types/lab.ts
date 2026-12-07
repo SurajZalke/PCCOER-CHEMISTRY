@@ -31,6 +31,8 @@ export interface ExperimentMeta {
   equations: string[];
   procedureSteps: string[];
   cameraPresets: CameraPreset[];
+  /** YouTube video ID embedded on the Manual tab as a real-lab reference. */
+  videoId?: string;
 }
 
 export interface ObservationRow {

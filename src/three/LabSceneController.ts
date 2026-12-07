@@ -132,6 +132,8 @@ export class LabSceneController {
   private condRig: ConductometerRig | null = null;
   private colorimeterRig: ColorimeterRig | null = null;
   private coalRig: CoalAnalysisRig | null = null;
+  // Ramp temperature shown on the furnace LCD so it counts up/down realistically.
+  private furnaceDisplayTempC = 25;
   private electroRig: ElectroplatingRig | null = null;
   private resinRig: PhenolResinRig | null = null;
   private qdRig: QuantumDotsRig | null = null;
@@ -1246,8 +1248,11 @@ export class LabSceneController {
           ? cRig.balancePos
           : state.crucibleLocation === 'desiccator'
           ? cRig.desiccatorPos
+          : state.crucibleLocation === 'oven'
+          ? cRig.ovenPos
           : cRig.furnacePos;
       cRig.crucibleGroup.position.copy(startCrucPos);
+      this.furnaceDisplayTempC = state.chamberTempC;
       cRig.crucibleLid.position.copy(
         state.crucibleLidOn ? startCrucPos.clone().add(new THREE.Vector3(0, 0.27, 0)) : cRig.lidRestPos,
       );
@@ -1629,6 +1634,8 @@ export class LabSceneController {
           ? this.coalRig.balancePos
           : s.crucibleLocation === 'desiccator'
           ? this.coalRig.desiccatorPos
+          : s.crucibleLocation === 'oven'
+          ? this.coalRig.ovenPos
           : this.coalRig.furnacePos;
       if (this.activeDrag?.root !== this.coalRig.crucibleGroup) {
         this.coalRig.crucibleGroup.position.x = THREE.MathUtils.damp(
@@ -1650,6 +1657,21 @@ export class LabSceneController {
           delta,
         );
       }
+      // Smoothly open/close the refractory door instead of snapping.
+      const targetDoorRot = s.furnaceDoorOpen ? -Math.PI * 0.62 : 0;
+      this.coalRig.furnaceDoorPivot.rotation.y = THREE.MathUtils.damp(
+        this.coalRig.furnaceDoorPivot.rotation.y,
+        targetDoorRot,
+        8,
+        delta,
+      );
+      // Ramp the displayed chamber temperature toward the setpoint.
+      this.furnaceDisplayTempC = THREE.MathUtils.damp(
+        this.furnaceDisplayTempC,
+        s.chamberTempC,
+        0.6,
+        delta,
+      );
       if (this.activeDrag?.root !== this.coalRig.crucibleLid) {
         const lidTx = s.crucibleLidOn ? this.coalRig.crucibleGroup.position.x : this.coalRig.lidRestPos.x;
         const lidTy = s.crucibleLidOn
@@ -1959,7 +1981,7 @@ export class LabSceneController {
     if (this.coalRig) {
       this.coalRig.updateState({
         massG: s.crucibleCurrentMassG,
-        tempC: s.chamberTempC,
+        tempC: this.furnaceDisplayTempC,
         doorOpen: s.furnaceDoorOpen,
         crucibleLocation: s.crucibleLocation,
         lidOn: s.crucibleLidOn,

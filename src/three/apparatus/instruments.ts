@@ -778,12 +778,13 @@ export function createCoalAnalysisRig(opts: MaterialFactoryOptions): CoalAnalysi
     lidRestPos,
     updateState({ massG, tempC, doorOpen, crucibleLocation, coalSampleAdded, stage }) {
       coalMound.visible = coalSampleAdded;
-      furnaceDoorPivot.rotation.y = doorOpen ? -Math.PI * 0.58 : 0;
+      // Door rotation is damped smoothly in LabSceneController.updateFrame.
 
-      if (tempC > 450) {
-        const heat = THREE.MathUtils.clamp((tempC - 450) / 500, 0, 1);
-        furnaceGlowMat.emissive.setRGB(1.0 * heat, 0.28 * heat * heat, 0.02);
-        furnaceGlowMat.emissiveIntensity = 0.35 + heat * 1.4;
+      if (tempC > 120) {
+        const heat = THREE.MathUtils.clamp((tempC - 120) / 820, 0, 1);
+        // Warm orange→white-hot glow that scales with chamber temperature.
+        furnaceGlowMat.emissive.setRGB(1.0, 0.32 + heat * 0.5, 0.04 + heat * 0.25);
+        furnaceGlowMat.emissiveIntensity = 0.4 + heat * 1.8;
       } else {
         furnaceGlowMat.emissive.setHex(0x000000);
         furnaceGlowMat.emissiveIntensity = 0;
