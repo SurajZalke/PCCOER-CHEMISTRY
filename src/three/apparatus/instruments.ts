@@ -562,6 +562,7 @@ export interface CoalAnalysisRig {
   balancePos: THREE.Vector3;
   desiccatorPos: THREE.Vector3;
   furnacePos: THREE.Vector3;
+  ovenPos: THREE.Vector3;
   lidRestPos: THREE.Vector3;
   updateState: (opts: {
     massG: number;
@@ -586,7 +587,12 @@ export function createCoalAnalysisRig(opts: MaterialFactoryOptions): CoalAnalysi
 
   const balancePos = new THREE.Vector3(-2.05, 0.375, 0.02);
   const desiccatorPos = new THREE.Vector3(-0.25, 0.295, 0.45);
-  const furnacePos = new THREE.Vector3(1.65, 0.78, 0.22);
+  // Crucible sits centered inside the refractory chamber so it is clearly
+  // visible through the open furnace door.
+  const furnacePos = new THREE.Vector3(1.65, 1.0, 0.18);
+  // Drying-oven stage uses a lower shelf inside the same unit so the 110 °C
+  // moisture step is visually distinct from the high-temp muffle furnace.
+  const ovenPos = new THREE.Vector3(1.65, 0.52, 0.18);
   const lidRestPos = new THREE.Vector3(-0.25, 0.02, 1.24);
 
   // 1) Analytical Balance on Left (x = -2.05)
@@ -768,6 +774,7 @@ export function createCoalAnalysisRig(opts: MaterialFactoryOptions): CoalAnalysi
     balancePos,
     desiccatorPos,
     furnacePos,
+    ovenPos,
     lidRestPos,
     updateState({ massG, tempC, doorOpen, crucibleLocation, coalSampleAdded, stage }) {
       coalMound.visible = coalSampleAdded;
