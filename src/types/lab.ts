@@ -112,6 +112,7 @@ export interface SimulationState {
   // Exp 9 Electroplating state
   platingMetal: 'copper' | 'zinc';
   cathodeOnScale: boolean; // Lifted from bath onto analytical scale to weigh Δm
+  cathodeLifted: boolean; // Held up out of the bath in hand to inspect the deposited layer
   platingVoltageV: number; // 0 to 12 V (default 9V per manual)
   platingPowerOn: boolean;
   platingTimeMin: number; // 0 to 60 min simulated
@@ -162,6 +163,7 @@ export type LabAction =
   | { type: 'place_crucible'; location: 'balance' | 'furnace' | 'desiccator' }
   | { type: 'set_crucible_lid'; on: boolean }
   | { type: 'place_cathode'; onScale: boolean }
+  | { type: 'set_cathode_lifted'; lifted: boolean }
   | { type: 'set_cuvette_inserted'; inserted: boolean }
   | { type: 'place_flask_station'; station: 'stirrer' | 'burner' | 'balance' }
   | { type: 'place_source_beaker_station'; station: 'prep_pad' | 'burner' | 'balance' }

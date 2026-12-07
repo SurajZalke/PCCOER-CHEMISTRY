@@ -1364,13 +1364,13 @@ export class LabSceneController {
         },
       });
 
-      // Cathode Pick & Place between Electrolyte Bath & Balance Scale
+      // Cathode Pick & Place between Electrolyte Bath, Balance Scale, and Lift-Inspect
       const cathodeMeta: DraggableMeta = {
         dragKind: 'pick_place',
         root: eRig.cathodeGroup,
         targetId: 'plating_cathode',
         label: 'Iron Cathode Plate',
-        hint: 'Drag Iron Cathode between Bath and 0.1 mg Scale to weigh deposit Δm',
+        hint: 'Lift the cathode up to inspect the plated layer, or set it on the 0.1 mg scale to weigh Δm',
         homePos: eRig.cathodeGroup.position.clone(),
         homeRot: eRig.cathodeGroup.rotation.clone(),
         hoverY: 1.55,
@@ -1389,8 +1389,15 @@ export class LabSceneController {
             radius: 0.55,
             action: { type: 'place_cathode', onScale: true },
           },
+          {
+            id: 'inspect',
+            label: 'Hold Cathode Up to Inspect Deposited Layer',
+            position: eRig.cathodeInspectPos.clone(),
+            radius: 0.62,
+            action: { type: 'set_cathode_lifted', lifted: true },
+          },
         ],
-        onTapAction: { type: 'place_cathode', onScale: !state.cathodeOnScale },
+        onTapAction: { type: 'set_cathode_lifted', lifted: !state.cathodeLifted },
       };
       registerDraggable(eRig.cathodeGroup, cathodeMeta);
       this.trackedDraggables.push(cathodeMeta);
@@ -1687,6 +1694,8 @@ export class LabSceneController {
     if (this.electroRig && this.activeDrag?.root !== this.electroRig.cathodeGroup) {
       const targetCat = s.cathodeOnScale
         ? this.electroRig.cathodeScalePos
+        : s.cathodeLifted
+        ? this.electroRig.cathodeInspectPos
         : this.electroRig.cathodeBathPos;
       const targetRotZ = s.cathodeOnScale ? Math.PI / 2 : 0;
       this.electroRig.cathodeGroup.position.x = THREE.MathUtils.damp(
@@ -1713,6 +1722,18 @@ export class LabSceneController {
         11,
         delta,
       );
+      // While held up for inspection, slowly turn the plate so the electroplated
+      // layer is visible from every side; otherwise settle back to face front.
+      if (s.cathodeLifted) {
+        this.electroRig.cathodeGroup.rotation.y += delta * 0.9;
+      } else {
+        this.electroRig.cathodeGroup.rotation.y = THREE.MathUtils.damp(
+          this.electroRig.cathodeGroup.rotation.y,
+          0,
+          10,
+          delta,
+        );
+      }
     }
 
     if (this.phRig && this.activeDrag?.root !== this.phRig.electrodeGroup) {
@@ -1956,6 +1977,7 @@ export class LabSceneController {
         currentA: stats.currentA,
         powerOn: s.platingPowerOn,
         cathodeOnScale: s.cathodeOnScale,
+        cathodeLifted: s.cathodeLifted,
         cathodeMassG: s.initialCathodeMassG + stats.depositedMassG,
         progress: prog,
         timeSec: elapsed,

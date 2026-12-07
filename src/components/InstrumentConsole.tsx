@@ -28,6 +28,7 @@ interface InstrumentConsoleProps {
   saveStatus?: 'idle' | 'saving' | 'saved' | 'error';
   practiceMode?: boolean;
   onSignOut?: () => void;
+  onEndLab?: () => void;
 }
 
 export function InstrumentConsole({
@@ -40,6 +41,7 @@ export function InstrumentConsole({
   saveStatus = 'idle',
   practiceMode = false,
   onSignOut,
+  onEndLab,
 }: InstrumentConsoleProps) {
   const meta = getExperimentMeta(simState.experimentId);
   const preset = SAMPLE_PRESETS[simState.samplePresetIndex] ?? SAMPLE_PRESETS[0];
@@ -295,31 +297,44 @@ export function InstrumentConsole({
           ))}
         </div>
 
-        {(isTitration || id === 'exp4_colorimetry' || id === 'exp8_coal_proximate') && (
-          <select
-            aria-label="Sample Preset"
-            value={simState.samplePresetIndex}
-            onChange={(e) =>
-              onUpdate((prev) => ({
-                ...prev,
-                samplePresetIndex: Number(e.target.value),
-                buretteVolumeAdded: 0,
-                flaskSampleVolumeMl: 0,
-                pipetteVolumeMl: 0,
-                sourceBeakerVolumeMl: 42.0,
-                sampleAdded: false,
-                stopcockOpen: false,
-              }))
-            }
-            className="text-[11px] font-mono bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded px-2 py-1 text-slate-700 dark:text-slate-200 cursor-pointer"
-          >
-            {SAMPLE_PRESETS.map((p, idx) => (
-              <option key={p.label} value={idx}>
-                {p.label}
-              </option>
-            ))}
-          </select>
-        )}
+        <div className="flex items-center gap-2">
+          {(isTitration || id === 'exp4_colorimetry' || id === 'exp8_coal_proximate') && (
+            <select
+              aria-label="Sample Preset"
+              value={simState.samplePresetIndex}
+              onChange={(e) =>
+                onUpdate((prev) => ({
+                  ...prev,
+                  samplePresetIndex: Number(e.target.value),
+                  buretteVolumeAdded: 0,
+                  flaskSampleVolumeMl: 0,
+                  pipetteVolumeMl: 0,
+                  sourceBeakerVolumeMl: 42.0,
+                  sampleAdded: false,
+                  stopcockOpen: false,
+                }))
+              }
+              className="text-[11px] font-mono bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded px-2 py-1 text-slate-700 dark:text-slate-200 cursor-pointer"
+            >
+              {SAMPLE_PRESETS.map((p, idx) => (
+                <option key={p.label} value={idx}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          )}
+
+          {onEndLab && (
+            <button
+              type="button"
+              onClick={onEndLab}
+              className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 text-[11px] font-semibold text-white transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Check className="w-3.5 h-3.5" />
+              <span>End Lab</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Scrollable Body */}
@@ -1041,6 +1056,16 @@ export function InstrumentConsole({
                   />
                 </div>
 
+                <div className="rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 px-3 py-2 flex items-center justify-between text-[11px] font-mono">
+                  <span className="text-slate-500 dark:text-slate-400">Plated mass Δm</span>
+                  <span className="font-semibold tabular-nums text-slate-900 dark:text-white">
+                    {computeElectroplatingStats(simState).depositedMassG.toFixed(4)} g
+                    <span className="ml-2 text-sky-700 dark:text-sky-300">
+                      {computeElectroplatingStats(simState).thicknessUm.toFixed(1)} µm
+                    </span>
+                  </span>
+                </div>
+
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
@@ -1048,6 +1073,7 @@ export function InstrumentConsole({
                       onUpdate((p) => ({
                         ...p,
                         cathodeOnScale: !p.cathodeOnScale,
+                        cathodeLifted: false,
                         platingPowerOn: !p.cathodeOnScale ? false : p.platingPowerOn,
                       }))
                     }
@@ -1065,20 +1091,40 @@ export function InstrumentConsole({
                     onClick={() =>
                       onUpdate((p) => ({
                         ...p,
+                        cathodeLifted: !p.cathodeLifted,
                         cathodeOnScale: false,
-                        platingPowerOn: !p.platingPowerOn,
+                        platingPowerOn: !p.cathodeLifted ? false : p.platingPowerOn,
                       }))
                     }
-                    className={`py-2 px-2.5 rounded-md text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
-                      simState.platingPowerOn
-                        ? 'bg-amber-600 hover:bg-amber-700 text-white'
-                        : 'bg-sky-700 hover:bg-sky-800 text-white'
+                    className={`py-2 px-2.5 rounded-md text-xs font-medium border cursor-pointer ${
+                      simState.cathodeLifted
+                        ? 'bg-amber-50 border-amber-300 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200'
+                        : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'
                     }`}
                   >
-                    <Zap className="w-3.5 h-3.5" />
-                    <span>{simState.platingPowerOn ? 'DC Supply OFF' : 'DC Supply ON'}</span>
+                    {simState.cathodeLifted ? 'Lower Cathode into Bath' : 'Lift Cathode to Inspect'}
                   </button>
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdate((p) => ({
+                      ...p,
+                      cathodeOnScale: false,
+                      cathodeLifted: false,
+                      platingPowerOn: !p.platingPowerOn,
+                    }))
+                  }
+                  className={`w-full py-2 px-2.5 rounded-md text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
+                    simState.platingPowerOn
+                      ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                      : 'bg-sky-700 hover:bg-sky-800 text-white'
+                  }`}
+                >
+                  <Zap className="w-3.5 h-3.5" />
+                  <span>{simState.platingPowerOn ? 'DC Supply OFF' : 'DC Supply ON'}</span>
+                </button>
               </div>
             )}
 

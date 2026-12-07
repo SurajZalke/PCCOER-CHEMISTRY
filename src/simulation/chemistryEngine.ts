@@ -135,6 +135,7 @@ export function createInitialSimulationState(experimentId: ExperimentId = 'exp1_
 
     platingMetal: 'copper',
     cathodeOnScale: false,
+    cathodeLifted: false,
     platingVoltageV: 9.0,
     platingPowerOn: false,
     platingTimeMin: 0,
@@ -543,4 +544,40 @@ export function computeQuantumDotOpticalProps(reactionTimeMin: number): {
   const bandGapEv = 1.44 + 1.05 / (rNm * rNm);
   const emissionNm = THREE.MathUtils.clamp(1240 / bandGapEv, 515, 655);
   return { diameterNm, bandGapEv, emissionNm };
+}
+
+/**
+ * True once the student has captured the required data set for the current
+ * practical, i.e. the bench report is ready to file. Used to surface the
+ * full-screen completion overlay.
+ */
+export function isExperimentCaptureComplete(state: SimulationState): boolean {
+  const rows = state.observations[state.experimentId] ?? [];
+  switch (state.experimentId) {
+    case 'exp1_hardness':
+      return rows.length >= 2;
+    case 'exp2_alkalinity':
+      return rows.length >= 2;
+    case 'exp3_ph_titration':
+      return rows.length >= 6;
+    case 'exp4_colorimetry':
+      return rows.length >= 6;
+    case 'exp5_conductometry':
+      return rows.length >= 8;
+    case 'exp6_phenol_resin':
+      return state.resinYieldGrams >= 1.0;
+    case 'exp7_chemsketch':
+      // No numeric capture for this practical — the student files it manually.
+      return false;
+    case 'exp8_coal_proximate':
+      return state.coalStage === 'complete' || state.coalMassW5 !== null;
+    case 'exp9_electroplating':
+      // Full plating run finished, and the plated cathode has been lifted to
+      // inspect the deposit or placed on the analytical balance to weigh it.
+      return state.platingTimeMin >= 60 && (state.cathodeLifted || state.cathodeOnScale);
+    case 'exp10_quantum_dots':
+      return state.qdStep === 'uv_inspect';
+    default:
+      return false;
+  }
 }

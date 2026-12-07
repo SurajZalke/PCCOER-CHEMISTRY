@@ -1601,6 +1601,16 @@ export function describeThreeDLabAction(
       details: `Plating bath: ${prev.platingMetal}`,
     };
   }
+  if (action.type === 'set_cathode_lifted') {
+    return {
+      actionType: 'drag_drop',
+      method: '3d_bench',
+      summary: action.lifted
+        ? 'Lifted iron cathode out of the bath to inspect the plated layer'
+        : 'Lowered iron cathode back into the plating bath',
+      details: `Plating bath: ${prev.platingMetal}`,
+    };
+  }
   if (action.type === 'set_stopcock_angle') {
     return {
       actionType: 'valve_control',

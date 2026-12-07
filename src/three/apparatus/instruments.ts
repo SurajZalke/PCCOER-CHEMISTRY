@@ -833,6 +833,7 @@ export interface ElectroplatingRig {
   cathodeCoatingMat: THREE.MeshStandardMaterial;
   cathodeBathPos: THREE.Vector3;
   cathodeScalePos: THREE.Vector3;
+  cathodeInspectPos: THREE.Vector3;
   cuBottle: THREE.Group;
   znBottle: THREE.Group;
   bathDropPos: THREE.Vector3;
@@ -844,6 +845,7 @@ export interface ElectroplatingRig {
     currentA: number;
     powerOn: boolean;
     cathodeOnScale: boolean;
+    cathodeLifted: boolean;
     cathodeMassG: number;
     progress: number;
     timeSec: number;
@@ -947,6 +949,8 @@ export function createElectroplatingRig(opts: MaterialFactoryOptions): Electropl
   // Pickable Iron Cathode Group
   const cathodeBathPos = new THREE.Vector3(0.49, 0.85, 0);
   const cathodeScalePos = new THREE.Vector3(2.05, 0.38, 0.08);
+  // Held up in front of the beaker so the plated layer can be viewed from all sides
+  const cathodeInspectPos = new THREE.Vector3(0.72, 1.78, 0.42);
   const cathodeGroup = new THREE.Group();
   cathodeGroup.position.copy(cathodeBathPos);
 
@@ -959,11 +963,14 @@ export function createElectroplatingRig(opts: MaterialFactoryOptions): Electropl
     color: 0xb87333,
     metalness: 0.92,
     roughness: 0.22,
+    emissive: new THREE.Color(0x000000),
+    emissiveIntensity: 0,
     transparent: true,
     opacity: 0.0,
   });
   const cathodeCoatingMesh = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.64, 0.27), cathodeCoatingMat);
   cathodeCoatingMesh.position.y = -0.17;
+  cathodeCoatingMesh.castShadow = true;
   cathodeGroup.add(cathodeCoatingMesh);
   group.add(cathodeGroup);
 
@@ -1086,16 +1093,21 @@ export function createElectroplatingRig(opts: MaterialFactoryOptions): Electropl
     cathodeCoatingMat,
     cathodeBathPos,
     cathodeScalePos,
+    cathodeInspectPos,
     cuBottle,
     znBottle,
     bathDropPos,
     anodeMat,
     bubbleGroup,
-    updateState({ metal, voltageV, currentA, powerOn, cathodeOnScale, cathodeMassG, progress, timeSec }) {
+    updateState({ metal, voltageV, currentA, powerOn, cathodeOnScale, cathodeLifted, cathodeMassG, progress, timeSec }) {
       const hex = metal === 'copper' ? 0xc87533 : 0xa6b1bc;
       anodeMat.color.setHex(hex);
       cathodeCoatingMat.color.setHex(hex);
-      cathodeCoatingMat.opacity = THREE.MathUtils.clamp(progress * 1.1, 0, 1);
+      const coatOpacity = THREE.MathUtils.clamp(progress * 1.1, 0, 1);
+      cathodeCoatingMat.opacity = coatOpacity;
+      // Fresh, still-wet deposit catches the light — glow strongest while inspecting.
+      cathodeCoatingMat.emissive.setHex(hex);
+      cathodeCoatingMat.emissiveIntensity = cathodeLifted ? coatOpacity * 0.55 : coatOpacity * 0.16;
       clipCathodeGroup.position.y = cathodeOnScale ? 1.56 : 1.36;
 
       const vFrac = THREE.MathUtils.clamp((voltageV - 1.5) / 10.5, 0, 1);
@@ -1104,7 +1116,7 @@ export function createElectroplatingRig(opts: MaterialFactoryOptions): Electropl
       const liqColor = new THREE.Color(metal === 'copper' ? '#0284c7' : '#dbeafe');
       beakerRig.setLiquidState(liqColor, metal === 'copper' ? 0.72 : 0.36, 0.72);
 
-      bubbleGroup.visible = powerOn && !cathodeOnScale && currentA > 0.01;
+      bubbleGroup.visible = powerOn && !cathodeOnScale && !cathodeLifted && currentA > 0.01;
       if (bubbleGroup.visible) {
         bubbleGroup.children.forEach((child) => {
           const p = child.userData.phase as number;

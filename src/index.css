@@ -103,6 +103,14 @@ html.dark .lab-scroll::-webkit-scrollbar-thumb:hover {
     animation: labFadeInUp 0.35s ease-out both;
   }
 
+  @keyframes labFadeIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  .animate-fade-in {
+    animation: labFadeIn 0.22s ease-out both;
+  }
+
   @keyframes labSweep {
     0% { transform: translateX(-100%); }
     100% { transform: translateX(200%); }

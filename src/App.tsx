@@ -3,6 +3,7 @@ import { FlaskConical, Moon, Sun } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AuthPortal } from './components/AuthPortal';
 import { InstrumentConsole } from './components/InstrumentConsole';
+import { LabCompleteOverlay } from './components/LabCompleteOverlay';
 import { LabViewport } from './components/LabViewport';
 import { StudentDashboard } from './pages/StudentDashboard';
 import { TeacherDashboard } from './pages/TeacherDashboard';
@@ -24,6 +25,7 @@ import {
   computeExp5Conductance,
   computeQuantumDotOpticalProps,
   isExp1EndpointReading,
+  isExperimentCaptureComplete,
   createInitialSimulationState,
   getExp1EquivalenceMl,
   getExp2Endpoints,
@@ -75,6 +77,8 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<ConsoleTab>('controls');
   const [consoleOpen, setConsoleOpen] = useState(true);
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [completeOpen, setCompleteOpen] = useState(false);
+  const completeShownRef = useRef<ExperimentId | null>(null);
 
   const countersRef = useRef<Record<string, ExperimentCounters>>({});
   const vaultRef = useRef<StudentSessionVaultRecord | null>(null);
@@ -396,6 +400,7 @@ export default function App() {
           prev.experimentId === 'exp9_electroplating' &&
           prev.platingPowerOn &&
           !prev.cathodeOnScale &&
+          !prev.cathodeLifted &&
           prev.platingTimeMin < 60
         ) {
           const tMin = Math.min(60, prev.platingTimeMin + 0.15);
@@ -427,6 +432,17 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, []);
 
+  // Surface the full-screen "Practical Captured" overlay automatically the first
+  // time the current practical has collected its required data set.
+  const captureComplete = isExperimentCaptureComplete(simState);
+  useEffect(() => {
+    if (portalView !== 'lab' || !session) return;
+    if (!captureComplete) return;
+    if (completeShownRef.current === simState.experimentId) return;
+    completeShownRef.current = simState.experimentId;
+    setCompleteOpen(true);
+  }, [captureComplete, portalView, session, simState.experimentId]);
+
   const lockedExperimentId =
     session?.role === 'student' && assignedShare && assignedShare.active ? assignedShare.experimentId : null;
 
@@ -441,6 +457,8 @@ export default function App() {
         return;
       }
       getCounters(id);
+      completeShownRef.current = null;
+      setCompleteOpen(false);
       setSimState((prev) => {
         const next = {
           ...createInitialSimulationState(id),
@@ -463,6 +481,8 @@ export default function App() {
   );
 
   const handleReset = useCallback(() => {
+    completeShownRef.current = null;
+    setCompleteOpen(false);
     setSimState((prev) => {
       const next = {
         ...createInitialSimulationState(prev.experimentId),
@@ -554,7 +574,15 @@ export default function App() {
           next = {
             ...prev,
             cathodeOnScale: action.onScale,
+            cathodeLifted: false,
             platingPowerOn: action.onScale ? false : prev.platingPowerOn,
+          };
+        } else if (action.type === 'set_cathode_lifted') {
+          next = {
+            ...prev,
+            cathodeLifted: action.lifted,
+            cathodeOnScale: action.lifted ? false : prev.cathodeOnScale,
+            platingPowerOn: action.lifted ? false : prev.platingPowerOn,
           };
         } else if (action.type === 'set_crucible_lid') {
           next = { ...prev, crucibleLidOn: action.on };
@@ -693,11 +721,28 @@ export default function App() {
           } else if (targetId === 'furnace_door') {
             next = { ...prev, furnaceDoorOpen: !prev.furnaceDoorOpen };
           } else if (targetId === 'plating_power') {
-            next = { ...prev, cathodeOnScale: false, platingPowerOn: !prev.platingPowerOn };
+            next = {
+              ...prev,
+              cathodeOnScale: false,
+              cathodeLifted: false,
+              platingPowerOn: !prev.platingPowerOn,
+            };
           } else if (targetId === 'select_copper_bath') {
-            next = { ...prev, platingMetal: 'copper', platingTimeMin: 0, platingPowerOn: false };
+            next = {
+              ...prev,
+              platingMetal: 'copper',
+              platingTimeMin: 0,
+              platingPowerOn: false,
+              cathodeLifted: false,
+            };
           } else if (targetId === 'select_zinc_bath') {
-            next = { ...prev, platingMetal: 'zinc', platingTimeMin: 0, platingPowerOn: false };
+            next = {
+              ...prev,
+              platingMetal: 'zinc',
+              platingTimeMin: 0,
+              platingPowerOn: false,
+              cathodeLifted: false,
+            };
           } else if (targetId === 'add_te_precursor') {
             next = {
               ...prev,
@@ -1015,6 +1060,12 @@ export default function App() {
 
   const toggleTheme = () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'));
 
+  // Close the lab and route the student to their profile dashboard.
+  const handleEndLab = () => {
+    setCompleteOpen(false);
+    setPortalView(session?.role === 'admin' ? 'teacher_dashboard' : 'student_dashboard');
+  };
+
   // Leave the "lab is no more active" gate and drop back to the sign-in portal
   // so the student can continue on their own in practice mode.
   const exitInactiveLab = () => {
@@ -1095,6 +1146,13 @@ export default function App() {
     );
   }
 
+  const activeCounters = getCounters(simState.experimentId);
+  const readingsCount = (simState.observations[simState.experimentId] ?? []).length;
+  const benchDurationSec = Math.max(
+    Number(vault?.statsByExp[simState.experimentId]?.durationSec ?? 0),
+    Math.round((Date.now() - activeCounters.startedMs) / 1000),
+  );
+
   return (
     <div className="lab-shell h-screen w-screen flex flex-col overflow-hidden text-slate-900 dark:text-slate-100">
       <TopBar
@@ -1129,25 +1187,42 @@ export default function App() {
           onOpenLab={() => setPortalView('lab')}
         />
       ) : (
-        <main className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
-          <div className="flex-1 min-w-0 min-h-[320px] h-full">
-            <LabViewport simState={simState} theme={theme} onLabAction={handleLabAction} />
-          </div>
+        <>
+          <main className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
+            <div className="flex-1 min-w-0 min-h-[320px] h-full">
+              <LabViewport simState={simState} theme={theme} onLabAction={handleLabAction} />
+            </div>
 
-          {consoleOpen && (
-            <InstrumentConsole
+            {consoleOpen && (
+              <InstrumentConsole
+                simState={simState}
+                activeTab={activeTab}
+                onSelectTab={setActiveTab}
+                onUpdate={handleConsoleUpdate}
+                onRecordObservation={handleRecordObservation}
+                onAutoPopulateDemo={handleAutoPopulateDemo}
+                saveStatus={saveStatus}
+                practiceMode={practiceMode}
+                onSignOut={handleSignOut}
+                onEndLab={() => setCompleteOpen(true)}
+              />
+            )}
+          </main>
+
+          {completeOpen && (
+            <LabCompleteOverlay
               simState={simState}
-              activeTab={activeTab}
-              onSelectTab={setActiveTab}
-              onUpdate={handleConsoleUpdate}
-              onRecordObservation={handleRecordObservation}
-              onAutoPopulateDemo={handleAutoPopulateDemo}
-              saveStatus={saveStatus}
               practiceMode={practiceMode}
-              onSignOut={handleSignOut}
+              assignedShare={assignedShare}
+              saveStatus={saveStatus}
+              readingsCount={readingsCount}
+              durationSec={benchDurationSec}
+              onKeepExploring={() => setCompleteOpen(false)}
+              onReset={handleReset}
+              onEndLab={handleEndLab}
             />
           )}
-        </main>
+        </>
       )}
     </div>
   );
