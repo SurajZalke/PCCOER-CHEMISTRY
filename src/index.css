@@ -58,3 +58,56 @@ html.dark .lab-scroll::-webkit-scrollbar-thumb {
 html.dark .lab-scroll::-webkit-scrollbar-thumb:hover {
   background: #475569;
 }
+
+/* ─── Lab shell polish: bench backdrop, motion & status cues ─── */
+@layer utilities {
+  /* Subtle instrument-bench backdrop for the app shell */
+  .lab-shell {
+    background-image:
+      radial-gradient(ellipse 80% 60% at 50% -10%, rgba(56, 189, 248, 0.08), transparent 70%),
+      linear-gradient(180deg, #f8fafc 0%, #eef2f7 100%);
+  }
+  html.dark .lab-shell {
+    background-image:
+      radial-gradient(ellipse 80% 60% at 50% -10%, rgba(56, 189, 248, 0.1), transparent 70%),
+      linear-gradient(180deg, #020617 0%, #0b1220 100%);
+  }
+
+  /* Faint engineering grid, evoking a lab bench / graph paper */
+  .lab-grid-overlay {
+    background-image:
+      linear-gradient(rgba(148, 163, 184, 0.09) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(148, 163, 184, 0.09) 1px, transparent 1px);
+    background-size: 28px 28px;
+  }
+  html.dark .lab-grid-overlay {
+    background-image:
+      linear-gradient(rgba(148, 163, 184, 0.06) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(148, 163, 184, 0.06) 1px, transparent 1px);
+    background-size: 28px 28px;
+  }
+
+  @keyframes labPulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.4; transform: scale(0.8); }
+  }
+  .animate-lab-pulse {
+    animation: labPulse 1.6s ease-in-out infinite;
+  }
+
+  @keyframes labFadeInUp {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .animate-fade-in-up {
+    animation: labFadeInUp 0.35s ease-out both;
+  }
+
+  @keyframes labSweep {
+    0% { transform: translateX(-100%); }
+    100% { transform: translateX(200%); }
+  }
+  .animate-lab-sweep {
+    animation: labSweep 2.4s ease-in-out infinite;
+  }
+}

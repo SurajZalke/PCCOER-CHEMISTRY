@@ -886,6 +886,73 @@ export async function fetchStudentDossier(roster: StudentRosterRecord): Promise<
   return { roster, email: null, experiments, actions };
 }
 
+/**
+ * Live subscription to a single student's telemetry so the Teacher Dashboard
+ * can render observation tables from the same source the student app writes to
+ * (students/{erp}/experiments + students/{erp}/actions).
+ */
+export function subscribeStudentTelemetry(
+  erp: string,
+  onUpdate: (payload: {
+    experiments: StudentExperimentProgressRecord[];
+    actions: StudentActionLogRecord[];
+  }) => void,
+  onError: (err: Error) => void,
+): () => void {
+  let experiments: StudentExperimentProgressRecord[] = [];
+  let actions: StudentActionLogRecord[] = [];
+  const emit = () => onUpdate({ experiments, actions });
+
+  const unsubExperiments = onSnapshot(
+    query(collection(db, 'students', erp, 'experiments'), limit(20)),
+    (snap) => {
+      experiments = snap.docs.map((d) => parseExperimentDoc(d.data() as Record<string, unknown>));
+      emit();
+    },
+    onError,
+  );
+
+  const unsubActions = onSnapshot(
+    query(collection(db, 'students', erp, 'actions'), orderBy('createdAt', 'desc'), limit(200)),
+    (snap) => {
+      actions = snap.docs.map((d) => parseActionDoc(d.id, d.data() as Record<string, unknown>));
+      emit();
+    },
+    onError,
+  );
+
+  return () => {
+    unsubExperiments();
+    unsubActions();
+  };
+}
+
+/** Batch-load telemetry across the whole roster for the Overview / Experiments tabs. */
+export async function fetchStudentsTelemetry(erps: string[]): Promise<{
+  experiments: StudentExperimentProgressRecord[];
+  actions: StudentActionLogRecord[];
+}> {
+  const experiments: StudentExperimentProgressRecord[] = [];
+  const actions: StudentActionLogRecord[] = [];
+  for (const erp of erps) {
+    try {
+      const expSnap = await getDocs(query(collection(db, 'students', erp, 'experiments'), limit(20)));
+      expSnap.docs.forEach((d) => experiments.push(parseExperimentDoc(d.data() as Record<string, unknown>)));
+    } catch {
+      // Skip students whose telemetry cannot be read
+    }
+    try {
+      const actSnap = await getDocs(
+        query(collection(db, 'students', erp, 'actions'), orderBy('createdAt', 'desc'), limit(200)),
+      );
+      actSnap.docs.forEach((d) => actions.push(parseActionDoc(d.id, d.data() as Record<string, unknown>)));
+    } catch {
+      // Skip students whose action log cannot be read
+    }
+  }
+  return { experiments, actions };
+}
+
 export async function seedSampleComputerRoster(): Promise<number> {
   const samples = [
     {
@@ -1236,6 +1303,25 @@ export async function fetchLabShareByCode(rawCode: string): Promise<LabShareLink
   } catch {
     return null;
   }
+}
+
+/**
+ * Live subscription to a single lab share so the student lab can react the
+ * moment the teacher pauses or deletes the shared lab link (lab is no more active).
+ * Emits `null` when the share document has been deleted.
+ */
+export function subscribeLabShareByCode(
+  rawCode: string,
+  onUpdate: (share: LabShareLinkRecord | null) => void,
+  onError: (err: Error) => void,
+): () => void {
+  const clean = rawCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return onSnapshot(
+    doc(db, 'labShares', clean),
+    (snap) =>
+      onUpdate(snap.exists() ? parseLabShareDoc(snap.data() as Record<string, unknown>) : null),
+    onError,
+  );
 }
 
 // ---- Telemetry & Apparatus Snapshots ----

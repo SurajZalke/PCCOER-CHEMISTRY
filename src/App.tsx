@@ -1,4 +1,5 @@
 import { onAuthStateChanged, signOut } from 'firebase/auth';
+import { FlaskConical, Moon, Sun } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AuthPortal } from './components/AuthPortal';
 import { InstrumentConsole } from './components/InstrumentConsole';
@@ -10,6 +11,7 @@ import {
   describeThreeDLabAction,
   fetchLabShareByCode,
   restoreStudentSessionVault,
+  subscribeLabShareByCode,
   syncStudentExperimentAndLog,
   verifyExistingTeacher,
 } from './services/labPersistence';
@@ -60,6 +62,9 @@ export default function App() {
 
   const [assignedShare, setAssignedShare] = useState<LabShareLinkRecord | null>(null);
   const [shareError, setShareError] = useState<string | null>(null);
+  // True when the student arrived through a share link that has since been
+  // paused or deleted — the lab is no longer active and access is blocked.
+  const [shareBlocked, setShareBlocked] = useState(false);
 
   const [simState, setSimState] = useState<SimulationState>(() =>
     createInitialSimulationState('exp1_hardness'),
@@ -139,13 +144,15 @@ export default function App() {
       if (activeShareCode) {
         loadedShare = await fetchLabShareByCode(activeShareCode);
         if (!cancelled) {
-          if (!loadedShare) {
-            setShareError('Shared lab link was not found or has expired.');
-            sessionStorage.removeItem(SHARE_CODE_STORAGE_KEY);
-          } else if (!loadedShare.active) {
-            setShareError('This shared lab link has been paused by your Teacher Admin.');
+          if (!loadedShare || !loadedShare.active) {
+            // The link the student used has been paused or deleted by the teacher.
+            setShareBlocked(true);
+            setShareError(
+              'This lab is no more active. The shared lab link was closed or deleted by your teacher. Ask for a new link.',
+            );
             sessionStorage.removeItem(SHARE_CODE_STORAGE_KEY);
           } else {
+            setShareBlocked(false);
             setAssignedShare(loadedShare);
             setShareError(null);
             sessionStorage.setItem(SHARE_CODE_STORAGE_KEY, loadedShare.shareCode);
@@ -220,6 +227,30 @@ export default function App() {
     };
   }, [hydrateFromVault]);
 
+  // Live guard: if the active share is paused / deleted while the lab is open,
+  // block access immediately with the "lab is no more active" screen.
+  useEffect(() => {
+    const shareCode = assignedShare?.shareCode;
+    if (!shareCode) return;
+    const unsub = subscribeLabShareByCode(
+      shareCode,
+      (share) => {
+        if (!share || !share.active) {
+          setShareBlocked(true);
+          setShareError(
+            'This lab is no more active. The shared lab link was closed or deleted by your teacher. Ask for a new link.',
+          );
+          setAssignedShare(null);
+          sessionStorage.removeItem(SHARE_CODE_STORAGE_KEY);
+        }
+      },
+      () => {
+        // Transient listener error — the boot-time check already ran; keep the lab usable.
+      },
+    );
+    return unsub;
+  }, [assignedShare?.shareCode]);
+
   const flushTelemetry = useCallback(
     (
       nextState: SimulationState,
@@ -235,6 +266,10 @@ export default function App() {
       if (!activeSession || activeSession.role !== 'student' || !activeSession.erp || !activeSession.studentKey) {
         return;
       }
+      // Only a live teacher share marks the REAL virtual lab. Direct ERP login
+      // is a practice/experience session and must never store telemetry.
+      const share = assignedShareRef.current;
+      if (!share || !share.active) return;
       if (syncBlockedRef.current) return;
       const erp = activeSession.erp;
       const studentKey = activeSession.studentKey;
@@ -389,6 +424,10 @@ export default function App() {
 
   const lockedExperimentId =
     session?.role === 'student' && assignedShare && assignedShare.active ? assignedShare.experimentId : null;
+
+  // Students may always explore with a direct ERP login, but that is a
+  // practice/experience session — only an active share records real data.
+  const practiceMode = session?.role === 'student' && (!assignedShare || !assignedShare.active);
 
   const handleSelectExperiment = useCallback(
     (id: ExperimentId) => {
@@ -969,10 +1008,68 @@ export default function App() {
 
   const toggleTheme = () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'));
 
+  // Leave the "lab is no more active" gate and drop back to the sign-in portal
+  // so the student can continue on their own in practice mode.
+  const exitInactiveLab = () => {
+    sessionGenerationRef.current += 1;
+    syncBlockedRef.current = false;
+    vaultRef.current = null;
+    sessionStorage.removeItem(SHARE_CODE_STORAGE_KEY);
+    if (session?.role !== 'admin') {
+      sessionStorage.removeItem(ROLE_STORAGE_KEY);
+      sessionStorage.removeItem(STUDENT_SESSION_KEY);
+      setSession(null);
+    }
+    setAssignedShare(null);
+    setShareBlocked(false);
+    setShareError(null);
+  };
+
   if (authBooting) {
     return (
       <div className="h-screen w-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-300 text-sm font-mono">
         Initializing PCCOER Virtual Chemistry Lab...
+      </div>
+    );
+  }
+
+  if (shareBlocked) {
+    return (
+      <div className="lab-shell h-screen w-screen flex flex-col overflow-hidden text-slate-900 dark:text-slate-100">
+        <header className="h-14 px-6 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between shrink-0">
+          <span className="text-base font-bold tracking-tight">PCCOER Virtual Chemistry Lab</span>
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label="Toggle Light or Dark Theme"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer transition-colors"
+          >
+            {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+            <span>{theme === 'dark' ? 'Daylight Lab' : 'Obsidian Dark'}</span>
+          </button>
+        </header>
+        <main className="flex-1 flex items-center justify-center p-6">
+          <div className="animate-fade-in-up w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center space-y-4 shadow-sm">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-rose-100 dark:bg-rose-950/50">
+              <FlaskConical className="h-7 w-7 text-rose-600 dark:text-rose-400" />
+            </div>
+            <h1 className="text-xl font-bold tracking-tight">This lab is no more active</h1>
+            <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+              {shareError ??
+                'The shared lab link was closed or deleted by your teacher. Ask them for a new link to continue.'}
+            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              You can still explore the bench in practice mode — practice sessions are not recorded against your ERP.
+            </p>
+            <button
+              type="button"
+              onClick={exitInactiveLab}
+              className="w-full rounded-md bg-sky-700 hover:bg-sky-800 text-white text-sm font-semibold py-2.5 transition-colors cursor-pointer"
+            >
+              Continue in Practice Mode
+            </button>
+          </div>
+        </main>
       </div>
     );
   }
@@ -991,10 +1088,11 @@ export default function App() {
   }
 
   return (
-    <div className="h-screen w-screen flex flex-col overflow-hidden bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+    <div className="lab-shell h-screen w-screen flex flex-col overflow-hidden text-slate-900 dark:text-slate-100">
       <TopBar
         experimentId={simState.experimentId}
         lockedExperimentId={lockedExperimentId}
+        practiceMode={practiceMode}
         activeTab={activeTab}
         consoleOpen={consoleOpen}
         session={session}
@@ -1029,6 +1127,7 @@ export default function App() {
               onRecordObservation={handleRecordObservation}
               onAutoPopulateDemo={handleAutoPopulateDemo}
               saveStatus={saveStatus}
+              practiceMode={practiceMode}
               onSignOut={handleSignOut}
             />
           )}

@@ -6,6 +6,7 @@ import { AuthSession, ThemeMode } from '../types/portal';
 interface TopBarProps {
   experimentId: ExperimentId;
   lockedExperimentId?: ExperimentId | null;
+  practiceMode?: boolean;
   activeTab: ConsoleTab;
   consoleOpen: boolean;
   session: AuthSession | null;
@@ -23,6 +24,7 @@ interface TopBarProps {
 export function TopBar({
   experimentId,
   lockedExperimentId,
+  practiceMode = false,
   activeTab,
   consoleOpen,
   session,
@@ -55,6 +57,17 @@ export function TopBar({
         {session?.role === 'admin' && (
           <span className="hidden xl:inline text-xs font-mono font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
             · {session.displayName}{session.subject ? ` (${session.subject})` : ''}
+          </span>
+        )}
+        {session?.role === 'student' && practiceMode && (
+          <span className="hidden md:inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 whitespace-nowrap shrink-0">
+            Practice Mode · Not Recorded
+          </span>
+        )}
+        {session?.role === 'student' && !practiceMode && lockedMeta && (
+          <span className="hidden md:inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 whitespace-nowrap shrink-0">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-lab-pulse" />
+            Live Lab · Recording
           </span>
         )}
       </div>

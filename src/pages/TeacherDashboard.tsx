@@ -2,9 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import {
   collection,
   onSnapshot,
-  query,
-  where,
-  orderBy,
   Timestamp,
 } from 'firebase/firestore';
 import { db } from '../firebase';
@@ -13,14 +10,22 @@ import { EXPERIMENTS } from '../data/experiments.ts';
 import {
   addSingleStudentToRoster,
   createLabShareLink,
+  deleteLabShare,
+  fetchStudentsTelemetry,
   removeStudentFromRoster,
   subscribeLabShares,
+  subscribeStudentTelemetry,
   toggleLabShareActive,
   updateStudentDetailsByTeacher,
 } from '../services/labPersistence';
 import { parseErp, SECTIONS } from '../utils/erp';
 import { extractStudentRosterFromPdf, type ParsedStudentRosterEntry } from '../utils/studentRosterPdf';
-import type { LabShareLinkRecord, SectionCode } from '../types/portal';
+import type {
+  LabShareLinkRecord,
+  SectionCode,
+  StudentActionLogRecord,
+  StudentExperimentProgressRecord,
+} from '../types/portal';
 import QRCode from 'qrcode';
 import {
   Users,
@@ -156,6 +161,46 @@ function normalizeStudentProfile(
 
 function expShortTitle(id: string): string {
   return EXPERIMENTS.find((e) => e.id === id)?.shortTitle ?? id;
+}
+
+/**
+ * Flatten the telemetry the lab actually writes
+ * (students/{erp}/experiments.observations + students/{erp}/actions)
+ * into the ActivityDoc rows the dashboard tables render.
+ */
+function toActivityDocs(
+  experiments: StudentExperimentProgressRecord[],
+  actions: StudentActionLogRecord[],
+): ActivityDoc[] {
+  const docs: ActivityDoc[] = [];
+  experiments.forEach((exp) => {
+    const ts = exp.updatedAtMs ? Timestamp.fromMillis(exp.updatedAtMs) : null;
+    exp.observations.forEach((obs, idx) => {
+      docs.push({
+        id: `exp-${exp.erp}-${exp.experimentId}-${obs.id || idx}`,
+        erpNumber: exp.erp,
+        experimentId: exp.experimentId,
+        action: 'recorded_observation',
+        details: obs.values as Record<string, unknown>,
+        timestamp: ts,
+      });
+    });
+  });
+  actions.forEach((act) => {
+    docs.push({
+      id: `act-${act.erp}-${act.id}`,
+      erpNumber: act.erp,
+      experimentId: act.experimentId,
+      action: act.actionType,
+      details: {
+        summary: act.summary,
+        method: act.method,
+        details: act.details,
+      },
+      timestamp: act.createdAtMs ? Timestamp.fromMillis(act.createdAtMs) : null,
+    });
+  });
+  return docs;
 }
 
 function actionBadgeClass(action: string): string {
@@ -1298,6 +1343,30 @@ function ShareLabTab({ adminUid }: { adminUid: string }) {
     }
   }
 
+  async function deleteShare(share: LabShareLinkRecord) {
+    const confirmed = window.confirm(
+      `Delete "${share.experimentNumber}. ${share.experimentTitle}"? This will permanently remove this lab link and QR code.`,
+    );
+    if (!confirmed) return;
+
+    setBusyShareCode(share.shareCode);
+    setError('');
+    setMessage('');
+    try {
+      await deleteLabShare(share.shareCode);
+      setShares((current) => current.filter((item) => item.shareCode !== share.shareCode));
+      if (selectedShareCode === share.shareCode) {
+        setSelectedShareCode('');
+        setQrDataUrl('');
+      }
+      setMessage('Lab share link deleted.');
+    } catch (err) {
+      setError(`Unable to delete lab share: ${friendlyFirebaseError(err)}`);
+    } finally {
+      setBusyShareCode(null);
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div>
@@ -1432,6 +1501,16 @@ function ShareLabTab({ adminUid }: { adminUid: string }) {
                     {busyShareCode === share.shareCode
                       ? <Loader2 className="h-4 w-4 animate-spin" />
                       : <Power className="h-4 w-4" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void deleteShare(share)}
+                    disabled={busyShareCode === share.shareCode}
+                    aria-label={`Delete ${share.experimentNumber}. ${share.experimentTitle} lab link`}
+                    title="Delete lab"
+                    className="shrink-0 rounded-lg border border-white/15 p-2 text-white/60 transition-colors hover:border-red-400/50 hover:bg-red-500/10 hover:text-red-300 disabled:opacity-50"
+                  >
+                    <Trash2 className="h-4 w-4" />
                   </button>
                 </div>
               ))}
@@ -1822,33 +1901,29 @@ export function TeacherDashboard({ onLogout, adminUid }: { onLogout: () => void;
     return unsub;
   }, []);
 
-  // Real-time all activities
+  // Telemetry across the whole roster — read from the same source the lab writes
+  // (students/{erp}/experiments + students/{erp}/actions). Refreshes on roster
+  // changes and on a light interval so freshly recorded observations appear.
   useEffect(() => {
-    const unsub = onSnapshot(
-      query(collection(db, 'studentActivity'), orderBy('timestamp', 'desc')),
-      (snap) => {
-        const docs: ActivityDoc[] = [];
-        snap.forEach((d) => {
-          const data = d.data();
-          docs.push({
-            id: d.id,
-            erpNumber: String(data.erpNumber ?? data.erp ?? ''),
-            experimentId: String(data.experimentId ?? ''),
-            action: String(data.action ?? ''),
-            details: ((data.details ?? {}) as unknown) as Record<string, unknown>,
-            timestamp: data.timestamp instanceof Timestamp ? data.timestamp : null,
-          });
-        });
-        setActivities(docs);
-      },
-      (err) => {
-        setDataError(`Unable to load activity history: ${friendlyFirebaseError(err)}`);
-      },
-    );
-    return unsub;
-  }, []);
+    if (students.length === 0) {
+      setActivities([]);
+      return;
+    }
+    let cancelled = false;
+    const erps = students.map((s) => s.erpNumber);
+    const load = async () => {
+      const { experiments, actions } = await fetchStudentsTelemetry(erps);
+      if (!cancelled) setActivities(toActivityDocs(experiments, actions));
+    };
+    void load();
+    const interval = window.setInterval(load, 30000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, [students]);
 
-  // Real-time selected student activities
+  // Live telemetry for the selected student (detail side panel)
   useEffect(() => {
     if (!selectedStudent) {
       setStudentActivities([]);
@@ -1856,28 +1931,15 @@ export function TeacherDashboard({ onLogout, adminUid }: { onLogout: () => void;
       return;
     }
     panelOpenRef.current = true;
-    const q = query(
-      collection(db, 'studentActivity'),
-      where('erpNumber', '==', selectedStudent.erpNumber),
-      orderBy('timestamp', 'desc'),
+    const unsub = subscribeStudentTelemetry(
+      selectedStudent.erpNumber,
+      ({ experiments, actions }) => {
+        setStudentActivities(toActivityDocs(experiments, actions));
+      },
+      (err) => {
+        setDataError(`Unable to load this student's activity: ${friendlyFirebaseError(err)}`);
+      },
     );
-    const unsub = onSnapshot(q, (snap) => {
-      const docs: ActivityDoc[] = [];
-      snap.forEach((d) => {
-        const data = d.data();
-        docs.push({
-          id: d.id,
-          erpNumber: String(data.erpNumber ?? data.erp ?? ''),
-          experimentId: String(data.experimentId ?? ''),
-          action: String(data.action ?? ''),
-          details: ((data.details ?? {}) as unknown) as Record<string, unknown>,
-          timestamp: data.timestamp instanceof Timestamp ? data.timestamp : null,
-        });
-      });
-      setStudentActivities(docs);
-    }, (err) => {
-      setDataError(`Unable to load this student's activity: ${friendlyFirebaseError(err)}`);
-    });
     return unsub;
   }, [selectedStudent]);
 

@@ -26,6 +26,7 @@ interface InstrumentConsoleProps {
   onRecordObservation: () => void;
   onAutoPopulateDemo: () => void;
   saveStatus?: 'idle' | 'saving' | 'saved' | 'error';
+  practiceMode?: boolean;
   onSignOut?: () => void;
 }
 
@@ -37,6 +38,7 @@ export function InstrumentConsole({
   onRecordObservation,
   onAutoPopulateDemo,
   saveStatus = 'idle',
+  practiceMode = false,
   onSignOut,
 }: InstrumentConsoleProps) {
   const meta = getExperimentMeta(simState.experimentId);
@@ -1234,13 +1236,19 @@ export function InstrumentConsole({
                   blue endpoint within ±0.50 mL.
                 </p>
               )}
-              {saveStatus === 'saving' && (
+              {practiceMode && (
+                <p role="status" className="text-[11px] text-amber-700 dark:text-amber-300">
+                  Practice mode — readings and observations are not saved. Open your teacher&apos;s shared lab link to
+                  record this practical.
+                </p>
+              )}
+              {!practiceMode && saveStatus === 'saving' && (
                 <p role="status" className="text-[11px] text-sky-700 dark:text-sky-300">Saving lab data…</p>
               )}
-              {saveStatus === 'saved' && (
+              {!practiceMode && saveStatus === 'saved' && (
                 <p role="status" className="text-[11px] text-emerald-700 dark:text-emerald-300">Lab data saved.</p>
               )}
-              {saveStatus === 'error' && (
+              {!practiceMode && saveStatus === 'error' && (
                 <div role="alert" className="space-y-1 text-[11px] text-red-700 dark:text-red-300">
                   <p>
                     Firestore rejected this student session. Current readings are not saved. Ask your teacher to confirm

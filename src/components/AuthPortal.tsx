@@ -284,6 +284,17 @@ export function AuthPortal({
               </div>
             )}
 
+            {!assignedShare && !shareError && loginMode === 'student' && (
+              <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-3 flex items-start gap-2 text-xs text-slate-600 dark:text-slate-300">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-slate-400 dark:text-slate-500" />
+                <span>
+                  No class link detected — you can sign in to explore in{' '}
+                  <strong className="font-semibold">practice mode</strong>. Your readings are not recorded; open your
+                  teacher&apos;s shared lab link to submit a real practical.
+                </span>
+              </div>
+            )}
+
             {/* Top Mode Switcher */}
             <div className="grid grid-cols-2 gap-1.5 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-lg">
               <button
