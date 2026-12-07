@@ -1,7 +1,18 @@
-import { Lock, LogOut, Moon, PanelRightClose, PanelRightOpen, RotateCcw, ShieldCheck, Sun } from 'lucide-react';
+import {
+  GraduationCap,
+  Lock,
+  LogOut,
+  Moon,
+  PanelRightClose,
+  PanelRightOpen,
+  RotateCcw,
+  ShieldCheck,
+  Sun,
+  UserRound,
+} from 'lucide-react';
 import { EXPERIMENTS, getExperimentMeta } from '../data/experiments';
 import { ConsoleTab, ExperimentId } from '../types/lab';
-import { AuthSession, ThemeMode } from '../types/portal';
+import { AuthSession, PortalView, ThemeMode } from '../types/portal';
 
 interface TopBarProps {
   experimentId: ExperimentId;
@@ -10,12 +21,12 @@ interface TopBarProps {
   activeTab: ConsoleTab;
   consoleOpen: boolean;
   session: AuthSession | null;
-  activePortalView: 'lab' | 'teacher_dashboard';
+  activePortalView: PortalView;
   theme: ThemeMode;
   onSelectExperiment: (id: ExperimentId) => void;
   onSelectTab: (tab: ConsoleTab) => void;
   onToggleConsole: () => void;
-  onSwitchPortalView: (view: 'lab' | 'teacher_dashboard') => void;
+  onSwitchPortalView: (view: PortalView) => void;
   onToggleTheme: () => void;
   onSignOut: () => void;
   onReset: () => void;
@@ -39,6 +50,7 @@ export function TopBar({
   onReset,
 }: TopBarProps) {
   const isAdmin = session?.role === 'admin';
+  const isStudent = session?.role === 'student';
   const onLabBench = activePortalView === 'lab';
   const lockedMeta = lockedExperimentId ? getExperimentMeta(lockedExperimentId) : null;
 
@@ -74,6 +86,35 @@ export function TopBar({
 
       {/* Zone 2: Navigation & Experiment Selector */}
       <nav className="flex items-center gap-5 overflow-x-auto">
+        {isStudent && (
+          <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-0.5 rounded-md shrink-0">
+            <button
+              type="button"
+              onClick={() => onSwitchPortalView('lab')}
+              className={`px-2.5 py-1 text-xs font-semibold rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 ${
+                activePortalView === 'lab'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <GraduationCap className="w-3.5 h-3.5" />
+              <span>3D Lab Bench</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onSwitchPortalView('student_dashboard')}
+              className={`px-2.5 py-1 text-xs font-semibold rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 ${
+                activePortalView === 'student_dashboard'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <UserRound className="w-3.5 h-3.5" />
+              <span>My Profile</span>
+            </button>
+          </div>
+        )}
+
         {isAdmin && (
           <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-0.5 rounded-md shrink-0">
             <button

@@ -4,6 +4,7 @@ export type DepartmentCode = 'CO' | 'IT' | 'AI' | 'EC';
 export type SectionCode = 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H' | 'I' | 'J';
 export type ThemeMode = 'light' | 'dark';
 export type UserRole = 'student' | 'admin';
+export type PortalView = 'lab' | 'teacher_dashboard' | 'student_dashboard';
 
 export interface AuthSession {
   role: UserRole;

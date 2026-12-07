@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AuthPortal } from './components/AuthPortal';
 import { InstrumentConsole } from './components/InstrumentConsole';
 import { LabViewport } from './components/LabViewport';
+import { StudentDashboard } from './pages/StudentDashboard';
 import { TeacherDashboard } from './pages/TeacherDashboard';
 import { TopBar } from './components/TopBar';
 import { auth } from './firebase';
@@ -34,6 +35,7 @@ import {
   LabActionCategory,
   LabActionMethod,
   LabShareLinkRecord,
+  PortalView,
   StudentSessionVaultRecord,
   ThemeMode,
 } from './types/portal';
@@ -58,7 +60,8 @@ export default function App() {
 
   const [session, setSession] = useState<AuthSession | null>(null);
   const [authBooting, setAuthBooting] = useState(true);
-  const [portalView, setPortalView] = useState<'lab' | 'teacher_dashboard'>('lab');
+  const [portalView, setPortalView] = useState<PortalView>('lab');
+  const [vault, setVault] = useState<StudentSessionVaultRecord | null>(null);
 
   const [assignedShare, setAssignedShare] = useState<LabShareLinkRecord | null>(null);
   const [shareError, setShareError] = useState<string | null>(null);
@@ -105,6 +108,7 @@ export default function App() {
   const hydrateFromVault = useCallback(
     (vault: StudentSessionVaultRecord, targetExpId?: ExperimentId) => {
       vaultRef.current = vault;
+      setVault(vault);
       Object.entries(vault.statsByExp).forEach(([expId, st]) => {
         countersRef.current[expId] = {
           startedMs: Date.now() - Number(st.durationSec ?? 0) * 1000,
@@ -303,6 +307,7 @@ export default function App() {
               logEntry,
             });
             vaultRef.current = updatedVault;
+            setVault(updatedVault);
             if (
               requestId === syncRequestIdRef.current &&
               sessionGeneration === sessionGenerationRef.current
@@ -996,6 +1001,8 @@ export default function App() {
     sessionStorage.removeItem(ROLE_STORAGE_KEY);
     sessionStorage.removeItem(STUDENT_SESSION_KEY);
     vaultRef.current = null;
+    setVault(null);
+    setPortalView('lab');
     if (session?.role === 'admin') {
       try {
         await signOut(auth);
@@ -1014,6 +1021,7 @@ export default function App() {
     sessionGenerationRef.current += 1;
     syncBlockedRef.current = false;
     vaultRef.current = null;
+    setVault(null);
     sessionStorage.removeItem(SHARE_CODE_STORAGE_KEY);
     if (session?.role !== 'admin') {
       sessionStorage.removeItem(ROLE_STORAGE_KEY);
@@ -1111,6 +1119,14 @@ export default function App() {
         <TeacherDashboard
           onLogout={handleSignOut}
           adminUid={session.uid}
+        />
+      ) : portalView === 'student_dashboard' && session.role === 'student' ? (
+        <StudentDashboard
+          session={session}
+          vault={vault}
+          practiceMode={practiceMode}
+          assignedShare={assignedShare}
+          onOpenLab={() => setPortalView('lab')}
         />
       ) : (
         <main className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
