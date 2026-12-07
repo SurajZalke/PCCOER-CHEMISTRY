@@ -848,6 +848,42 @@ export function InstrumentConsole({
             {id === 'exp8_coal_proximate' && (
               <div className="border border-slate-200 dark:border-slate-800 rounded-md bg-white dark:bg-slate-900 p-3.5 space-y-3">
                 <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">Gravimetric Thermal Workflow</div>
+
+                {/* Stage progress tracker */}
+                <div className="grid grid-cols-5 gap-1">
+                  {[
+                    { key: 'initial', label: 'Weigh', short: 'W₁·W₂' },
+                    { key: 'oven_110', label: 'Moisture', short: '110°C' },
+                    { key: 'furnace_920', label: 'Vol. Matter', short: '920°C' },
+                    { key: 'furnace_750', label: 'Ash', short: '750°C' },
+                    { key: 'complete', label: 'Final', short: 'W₅' },
+                  ].map((step, i, arr) => {
+                    const stageOrder = ['initial', 'oven_110', 'furnace_920', 'furnace_750', 'complete'];
+                    const currentIdx = stageOrder.indexOf(simState.coalStage);
+                    const stepIdx = stageOrder.indexOf(step.key);
+                    const done = currentIdx > stepIdx || simState.coalStage === 'complete';
+                    const active = simState.coalStage === step.key;
+                    return (
+                      <div key={step.key} className="flex flex-col items-center gap-1">
+                        <div
+                          className={`flex h-7 w-7 items-center justify-center rounded-full text-[10px] font-bold border transition-colors ${
+                            done
+                              ? 'bg-emerald-500 border-emerald-500 text-white'
+                              : active
+                              ? 'bg-sky-500 border-sky-500 text-white animate-lab-pulse'
+                              : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-600 text-slate-400'
+                          }`}
+                        >
+                          {done ? '✓' : i + 1}
+                        </div>
+                        <div className="text-[9px] text-center leading-tight text-slate-500 dark:text-slate-400">
+                          {step.short}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
                 <div className="space-y-1.5">
                   <button
                     type="button"
@@ -990,6 +1026,55 @@ export function InstrumentConsole({
                   >
                     {simState.crucibleLidOn ? 'Remove Crucible Lid' : 'Place Crucible Lid'}
                   </button>
+                </div>
+
+                {/* Live gravimetric results */}
+                <div className="border-t border-slate-100 dark:border-slate-800 pt-3 space-y-2">
+                  <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">Gravimetric Results</div>
+                  <div className="grid grid-cols-5 gap-1.5 text-center">
+                    {[
+                      { label: 'W₁', val: '24.5000' },
+                      { label: 'W₂', val: '25.5000' },
+                      { label: 'W₃', val: simState.coalMassW3 ? simState.coalMassW3.toFixed(4) : '—' },
+                      { label: 'W₄', val: simState.coalMassW4 ? simState.coalMassW4.toFixed(4) : '—' },
+                      { label: 'W₅', val: simState.coalMassW5 ? simState.coalMassW5.toFixed(4) : '—' },
+                    ].map((w) => (
+                      <div key={w.label} className="rounded bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 py-1.5">
+                        <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400">{w.label}</div>
+                        <div className="text-[11px] font-mono font-semibold tabular-nums text-slate-900 dark:text-white">{w.val}</div>
+                      </div>
+                    ))}
+                  </div>
+                  {simState.coalMassW5 && (() => {
+                    const W1 = 24.5, W2 = 25.5, W = 1.0;
+                    const W3 = simState.coalMassW3 ?? W2;
+                    const W4 = simState.coalMassW4 ?? W3;
+                    const W5 = simState.coalMassW5;
+                    const mPct = ((W2 - W3) / W) * 100;
+                    const vmPct = ((W3 - W4) / W) * 100;
+                    const ashPct = ((W5 - W1) / W) * 100;
+                    const fcPct = 100 - mPct - vmPct - ashPct;
+                    return (
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <div className="rounded bg-sky-50 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800 px-2 py-1.5">
+                          <div className="text-[10px] text-sky-700 dark:text-sky-300">% Moisture</div>
+                          <div className="text-sm font-mono font-bold tabular-nums text-sky-900 dark:text-sky-100">{mPct.toFixed(2)}</div>
+                        </div>
+                        <div className="rounded bg-orange-50 dark:bg-orange-950/30 border border-orange-200 dark:border-orange-800 px-2 py-1.5">
+                          <div className="text-[10px] text-orange-700 dark:text-orange-300">% Volatile Matter</div>
+                          <div className="text-sm font-mono font-bold tabular-nums text-orange-900 dark:text-orange-100">{vmPct.toFixed(2)}</div>
+                        </div>
+                        <div className="rounded bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 px-2 py-1.5">
+                          <div className="text-[10px] text-amber-700 dark:text-amber-300">% Ash</div>
+                          <div className="text-sm font-mono font-bold tabular-nums text-amber-900 dark:text-amber-100">{ashPct.toFixed(2)}</div>
+                        </div>
+                        <div className="rounded bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 px-2 py-1.5">
+                          <div className="text-[10px] text-emerald-700 dark:text-emerald-300">% Fixed Carbon</div>
+                          <div className="text-sm font-mono font-bold tabular-nums text-emerald-900 dark:text-emerald-100">{fcPct.toFixed(2)}</div>
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
             )}
@@ -1318,6 +1403,28 @@ export function InstrumentConsole({
 
         {activeTab === 'theory' && (
           <div className="space-y-4 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+            {meta.videoId && (
+              <div className="border border-slate-200 dark:border-slate-800 rounded-md bg-white dark:bg-slate-900 p-3.5 space-y-2.5">
+                <div className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-white">
+                  <Play className="w-3.5 h-3.5 text-rose-500" />
+                  Reference Video
+                </div>
+                <div className="relative w-full overflow-hidden rounded-md bg-slate-900" style={{ paddingTop: '56.25%' }}>
+                  <iframe
+                    className="absolute inset-0 h-full w-full"
+                    src={`https://www.youtube.com/embed/${meta.videoId}?rel=0`}
+                    title={`${meta.shortTitle} reference video`}
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                    loading="lazy"
+                  />
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Watch how the real bench procedure is performed, then replicate it in the 3D lab above.
+                </p>
+              </div>
+            )}
+
             <div className="border border-slate-200 dark:border-slate-800 rounded-md bg-white dark:bg-slate-900 p-3.5 space-y-2">
               <div className="font-semibold text-slate-900 dark:text-white">Aim</div>
               <p>{meta.aim}</p>
