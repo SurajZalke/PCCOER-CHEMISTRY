@@ -1012,6 +1012,7 @@ export default function App() {
       {portalView === 'teacher_dashboard' && session.role === 'admin' ? (
         <TeacherDashboard
           onLogout={handleSignOut}
+          adminUid={session.uid}
         />
       ) : (
         <main className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">

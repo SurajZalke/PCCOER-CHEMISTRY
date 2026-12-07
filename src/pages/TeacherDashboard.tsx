@@ -12,12 +12,16 @@ import type { StudentProfile } from '../hooks/useAuth';
 import { EXPERIMENTS } from '../data/experiments.ts';
 import {
   addSingleStudentToRoster,
+  createLabShareLink,
   removeStudentFromRoster,
+  subscribeLabShares,
+  toggleLabShareActive,
   updateStudentDetailsByTeacher,
 } from '../services/labPersistence';
 import { parseErp, SECTIONS } from '../utils/erp';
 import { extractStudentRosterFromPdf, type ParsedStudentRosterEntry } from '../utils/studentRosterPdf';
-import type { SectionCode } from '../types/portal';
+import type { LabShareLinkRecord, SectionCode } from '../types/portal';
+import QRCode from 'qrcode';
 import {
   Users,
   Activity,
@@ -36,6 +40,10 @@ import {
   Pencil,
   Save,
   Trash2,
+  QrCode,
+  Link2,
+  Copy,
+  Power,
 } from 'lucide-react';
 
 // ─── constants ────────────────────────────────────────────────────────────────
@@ -53,7 +61,7 @@ interface ActivityDoc {
   timestamp: Timestamp | null;
 }
 
-type TabId = 'overview' | 'students' | 'experiments' | 'register';
+type TabId = 'overview' | 'students' | 'experiments' | 'share' | 'register';
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
 
@@ -1171,6 +1179,321 @@ function ExperimentsTab({ students, activities }: ExperimentsTabProps) {
   );
 }
 
+// ─── Tab: Share Lab ───────────────────────────────────────────────────────────
+
+function ShareLabTab({ adminUid }: { adminUid: string }) {
+  const [shares, setShares] = useState<LabShareLinkRecord[]>([]);
+  const [selectedExpId, setSelectedExpId] = useState(EXPERIMENTS[0].id);
+  const [restrictedSection, setRestrictedSection] = useState<'ALL' | SectionCode>('ALL');
+  const [titleNote, setTitleNote] = useState('');
+  const [selectedShareCode, setSelectedShareCode] = useState('');
+  const [qrDataUrl, setQrDataUrl] = useState('');
+  const [loadingShares, setLoadingShares] = useState(true);
+  const [creating, setCreating] = useState(false);
+  const [busyShareCode, setBusyShareCode] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+
+  useEffect(() => subscribeLabShares(
+    (nextShares) => {
+      setShares(nextShares);
+      setLoadingShares(false);
+    },
+    (err) => {
+      setError(`Unable to load share links: ${friendlyFirebaseError(err)}`);
+      setLoadingShares(false);
+    },
+  ), []);
+
+  const selectedShare = shares.find((share) => share.shareCode === selectedShareCode) ?? null;
+  const shareUrl = selectedShare
+    ? new URL(`/?share=${encodeURIComponent(selectedShare.shareCode)}`, window.location.origin).toString()
+    : '';
+
+  async function handleCreateShare() {
+    if (!adminUid.trim()) {
+      setError('Your teacher account could not be verified. Sign out and sign in again.');
+      return;
+    }
+
+    setCreating(true);
+    setError('');
+    setMessage('');
+    let createdShare: LabShareLinkRecord;
+    try {
+      createdShare = await createLabShareLink({
+        experimentId: selectedExpId,
+        restrictedSection,
+        titleNote,
+        adminUid,
+      });
+    } catch (err) {
+      setError(`Unable to create share link: ${friendlyFirebaseError(err)}`);
+      setCreating(false);
+      return;
+    }
+
+    setShares((current) => [
+      createdShare,
+      ...current.filter((share) => share.shareCode !== createdShare.shareCode),
+    ]);
+    setSelectedShareCode(createdShare.shareCode);
+    setTitleNote('');
+
+    try {
+      const url = new URL(`/?share=${encodeURIComponent(createdShare.shareCode)}`, window.location.origin).toString();
+      const qr = await QRCode.toDataURL(url, { width: 256, margin: 2, errorCorrectionLevel: 'M' });
+      setQrDataUrl(qr);
+      setMessage('Share link and QR code are ready.');
+    } catch (err) {
+      setQrDataUrl('');
+      setError(`The link was created, but its QR code could not be generated: ${friendlyFirebaseError(err)}`);
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function showShareCode(share: LabShareLinkRecord) {
+    setSelectedShareCode(share.shareCode);
+    setQrDataUrl('');
+    setError('');
+    setMessage('');
+    try {
+      const url = new URL(`/?share=${encodeURIComponent(share.shareCode)}`, window.location.origin).toString();
+      setQrDataUrl(await QRCode.toDataURL(url, { width: 256, margin: 2, errorCorrectionLevel: 'M' }));
+    } catch (err) {
+      setError(`Unable to generate this QR code: ${friendlyFirebaseError(err)}`);
+    }
+  }
+
+  async function copyShareUrl() {
+    if (!shareUrl) return;
+    setError('');
+    setMessage('');
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error('Clipboard access is unavailable. Select and copy the link instead.');
+      }
+      await navigator.clipboard.writeText(shareUrl);
+      setMessage('Share link copied.');
+    } catch (err) {
+      setError(friendlyFirebaseError(err));
+    }
+  }
+
+  async function changeShareStatus(share: LabShareLinkRecord) {
+    setBusyShareCode(share.shareCode);
+    setError('');
+    setMessage('');
+    try {
+      await toggleLabShareActive(share.shareCode, !share.active);
+      setShares((current) => current.map((item) =>
+        item.shareCode === share.shareCode ? { ...item, active: !share.active } : item,
+      ));
+      setMessage(share.active ? 'Share link paused.' : 'Share link activated.');
+    } catch (err) {
+      setError(`Unable to update share link: ${friendlyFirebaseError(err)}`);
+    } finally {
+      setBusyShareCode(null);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h2 className="text-xl font-bold text-white">Share an Experiment</h2>
+        <p className="mt-1 text-sm text-white/50">
+          Create a link or QR code for students. The link opens this experiment and can be limited to one division.
+        </p>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void handleCreateShare();
+          }}
+          className="space-y-4 rounded-2xl border border-white/10 bg-white/5 p-5"
+        >
+          <label className="block">
+            <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-white/50">
+              Experiment
+            </span>
+            <select
+              value={selectedExpId}
+              onChange={(event) => {
+                const experiment = EXPERIMENTS.find((item) => item.id === event.target.value);
+                if (experiment) setSelectedExpId(experiment.id);
+              }}
+              className="w-full rounded-xl border border-white/15 bg-[#0a1628] px-3 py-3 text-sm text-white outline-none focus:border-[#00d4ff]"
+            >
+              {EXPERIMENTS.map((experiment) => (
+                <option key={experiment.id} value={experiment.id}>
+                  {experiment.number}. {experiment.title}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="block">
+            <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-white/50">
+              Student division
+            </span>
+            <select
+              value={restrictedSection}
+              onChange={(event) => {
+                const value = event.target.value;
+                if (value === 'ALL') setRestrictedSection('ALL');
+                else if (SECTIONS.includes(value as SectionCode)) setRestrictedSection(value as SectionCode);
+              }}
+              className="w-full rounded-xl border border-white/15 bg-[#0a1628] px-3 py-3 text-sm text-white outline-none focus:border-[#00d4ff]"
+            >
+              <option value="ALL">All divisions</option>
+              {SECTIONS.map((section) => (
+                <option key={section} value={section}>Division {section}</option>
+              ))}
+            </select>
+          </label>
+
+          <label className="block">
+            <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-white/50">
+              Optional note
+            </span>
+            <input
+              value={titleNote}
+              onChange={(event) => setTitleNote(event.target.value.slice(0, 160))}
+              maxLength={160}
+              placeholder="For example: Division B — Thursday lab"
+              className="w-full rounded-xl border border-white/15 bg-[#0a1628] px-3 py-3 text-sm text-white placeholder:text-white/30 outline-none focus:border-[#00d4ff]"
+            />
+          </label>
+
+          <button
+            type="submit"
+            disabled={creating}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#00d4ff] px-4 py-3 text-sm font-bold text-[#0a1628] transition-colors hover:bg-[#6be6ff] disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <QrCode className="h-4 w-4" />}
+            {creating ? 'Creating link…' : 'Create link and QR code'}
+          </button>
+        </form>
+
+        <section className="rounded-2xl border border-white/10 bg-white/5 p-5">
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <h3 className="text-sm font-semibold text-white">Your share links</h3>
+            <span className="rounded-full bg-white/10 px-2.5 py-1 text-xs text-white/50">
+              {shares.length}
+            </span>
+          </div>
+
+          {loadingShares ? (
+            <div className="flex items-center gap-2 py-6 text-sm text-white/50">
+              <Loader2 className="h-4 w-4 animate-spin" /> Loading share links…
+            </div>
+          ) : shares.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-white/15 px-4 py-6 text-center text-sm text-white/40">
+              No share links yet. Choose an experiment and create one.
+            </p>
+          ) : (
+            <div className="max-h-80 space-y-2 overflow-y-auto pr-1">
+              {shares.map((share) => (
+                <div
+                  key={share.shareCode}
+                  className={`flex items-center justify-between gap-3 rounded-xl border px-3 py-3 ${
+                    selectedShareCode === share.shareCode
+                      ? 'border-[#00d4ff]/40 bg-[#00d4ff]/5'
+                      : 'border-white/10 bg-black/10'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => void showShareCode(share)}
+                    className="min-w-0 flex-1 text-left"
+                  >
+                    <span className="block truncate text-sm font-medium text-white">
+                      {share.experimentNumber}. {share.experimentTitle}
+                    </span>
+                    <span className="mt-1 block text-xs text-white/45">
+                      {share.restrictedSection === 'ALL' ? 'All divisions' : `Division ${share.restrictedSection}`}
+                      {share.titleNote ? ` · ${share.titleNote}` : ''}
+                    </span>
+                    <span className={`mt-1 inline-block text-xs ${share.active ? 'text-green-300' : 'text-amber-300'}`}>
+                      {share.active ? 'Active' : 'Paused'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void changeShareStatus(share)}
+                    disabled={busyShareCode === share.shareCode}
+                    aria-label={share.active ? 'Pause share link' : 'Activate share link'}
+                    title={share.active ? 'Pause link' : 'Activate link'}
+                    className="shrink-0 rounded-lg border border-white/15 p-2 text-white/60 transition-colors hover:border-[#00d4ff]/50 hover:text-[#00d4ff] disabled:opacity-50"
+                  >
+                    {busyShareCode === share.shareCode
+                      ? <Loader2 className="h-4 w-4 animate-spin" />
+                      : <Power className="h-4 w-4" />}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {selectedShare && (
+            <div className="mt-5 border-t border-white/10 pt-5">
+              <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-start">
+                <div className="shrink-0 rounded-xl bg-white p-2">
+                  {qrDataUrl ? (
+                    <img src={qrDataUrl} alt={`QR code for ${selectedShare.experimentTitle}`} className="h-40 w-40" />
+                  ) : (
+                    <div className="flex h-40 w-40 items-center justify-center text-xs text-slate-500">
+                      <Loader2 className="h-5 w-5 animate-spin" />
+                    </div>
+                  )}
+                </div>
+                <div className="min-w-0 flex-1 space-y-3">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-white/50">Student link</p>
+                  <p className="break-all rounded-lg border border-white/10 bg-black/20 p-3 font-mono text-xs text-[#00d4ff]">
+                    {shareUrl}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void copyShareUrl()}
+                      className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-xs font-semibold text-white hover:bg-white/10"
+                    >
+                      <Copy className="h-3.5 w-3.5" /> Copy link
+                    </button>
+                    {qrDataUrl && (
+                      <a
+                        href={qrDataUrl}
+                        download={`pccoer-${selectedShare.shareCode}-qr.png`}
+                        className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-xs font-semibold text-white hover:bg-white/10"
+                      >
+                        <QrCode className="h-3.5 w-3.5" /> Download QR
+                      </a>
+                    )}
+                    <a
+                      href={shareUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-xs font-semibold text-white hover:bg-white/10"
+                    >
+                      <Link2 className="h-3.5 w-3.5" /> Open link
+                    </a>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
+      </div>
+
+      {error && <p role="alert" className="rounded-xl border border-red-400/30 bg-red-500/10 px-4 py-3 text-sm text-red-200">{error}</p>}
+      {message && <p role="status" className="rounded-xl border border-green-400/30 bg-green-500/10 px-4 py-3 text-sm text-green-200">{message}</p>}
+    </div>
+  );
+}
+
 // ─── Tab: Register Student ────────────────────────────────────────────────────
 
 function RegisterTab() {
@@ -1475,7 +1798,7 @@ function RegisterTab() {
 
 // ─── Main Dashboard ───────────────────────────────────────────────────────────
 
-export function TeacherDashboard({ onLogout }: { onLogout: () => void }) {
+export function TeacherDashboard({ onLogout, adminUid }: { onLogout: () => void; adminUid: string }) {
   const [activeTab, setActiveTab] = useState<TabId>('overview');
   const [students, setStudents] = useState<StudentProfile[]>([]);
   const [activities, setActivities] = useState<ActivityDoc[]>([]);
@@ -1562,6 +1885,7 @@ export function TeacherDashboard({ onLogout }: { onLogout: () => void }) {
     { id: 'overview', label: 'Overview', icon: <LayoutDashboard className="w-4 h-4" /> },
     { id: 'students', label: 'Students', icon: <Users className="w-4 h-4" /> },
     { id: 'experiments', label: 'Experiments', icon: <FlaskConical className="w-4 h-4" /> },
+    { id: 'share', label: 'Share Lab', icon: <QrCode className="w-4 h-4" /> },
     { id: 'register', label: 'Register Student', icon: <UserPlus className="w-4 h-4" /> },
   ];
 
@@ -1663,6 +1987,7 @@ export function TeacherDashboard({ onLogout }: { onLogout: () => void }) {
         {activeTab === 'experiments' && (
           <ExperimentsTab students={students} activities={activities} />
         )}
+        {activeTab === 'share' && <ShareLabTab adminUid={adminUid} />}
         {activeTab === 'register' && <RegisterTab />}
       </main>
 
