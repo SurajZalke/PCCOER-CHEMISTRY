@@ -6,4 +6,7 @@ coverage/
 *.log
 .env*
 !.env.example
-.vercel
+.vercel/
+public/assets/aistudio/PDF_20261205_144014_944_15029838.pdf
+.agents/tasks/
+.aistudio/artifacts/
