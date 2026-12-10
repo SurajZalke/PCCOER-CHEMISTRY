@@ -30,13 +30,18 @@ export interface DraggableMeta {
     | 'pick_place'
     | 'stir_rod'
     | 'pipette_move'
-    | 'pipette_bulb';
+    | 'pipette_bulb'
+    | 'bench_prop';
   root: THREE.Object3D;
   targetId: string;
   label: string;
   hint: string;
   homePos: THREE.Vector3;
   homeRot: THREE.Euler;
+  restY?: number;
+  freeBenchPos?: THREE.Vector3 | null;
+  linkedPosRef?: THREE.Vector3;
+  linkedOffset?: THREE.Vector3;
   hoverY?: number;
   tiltRad?: number;
   pourColor?: number;

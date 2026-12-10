@@ -5,9 +5,10 @@ import { AuthPortal } from './components/AuthPortal';
 import { InstrumentConsole } from './components/InstrumentConsole';
 import { LabCompleteOverlay } from './components/LabCompleteOverlay';
 import { LabViewport } from './components/LabViewport';
+import { ManualBookView } from './components/ManualBookView';
+import { TopBar } from './components/TopBar';
 import { StudentDashboard } from './pages/StudentDashboard';
 import { TeacherDashboard } from './pages/TeacherDashboard';
-import { TopBar } from './components/TopBar';
 import { auth } from './firebase';
 import {
   describeThreeDLabAction,
@@ -26,7 +27,6 @@ import {
   computeElectroplatingStats,
   computeQuantumDotOpticalProps,
   isExp1EndpointReading,
-  isExperimentCaptureComplete,
   createInitialSimulationState,
   getExp1EquivalenceMl,
   getExp2Endpoints,
@@ -64,6 +64,7 @@ export default function App() {
   const [session, setSession] = useState<AuthSession | null>(null);
   const [authBooting, setAuthBooting] = useState(true);
   const [portalView, setPortalView] = useState<PortalView>('lab');
+  const [manualTargetExp, setManualTargetExp] = useState<ExperimentId | null>(null);
   const [vault, setVault] = useState<StudentSessionVaultRecord | null>(null);
 
   const [assignedShare, setAssignedShare] = useState<LabShareLinkRecord | null>(null);
@@ -79,7 +80,6 @@ export default function App() {
   const [consoleOpen, setConsoleOpen] = useState(true);
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [completeOpen, setCompleteOpen] = useState(false);
-  const completeShownRef = useRef<ExperimentId | null>(null);
 
   const countersRef = useRef<Record<string, ExperimentCounters>>({});
   const vaultRef = useRef<StudentSessionVaultRecord | null>(null);
@@ -433,17 +433,6 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, []);
 
-  // Surface the full-screen "Practical Captured" overlay automatically the first
-  // time the current practical has collected its required data set.
-  const captureComplete = isExperimentCaptureComplete(simState);
-  useEffect(() => {
-    if (portalView !== 'lab' || !session) return;
-    if (!captureComplete) return;
-    if (completeShownRef.current === simState.experimentId) return;
-    completeShownRef.current = simState.experimentId;
-    setCompleteOpen(true);
-  }, [captureComplete, portalView, session, simState.experimentId]);
-
   const lockedExperimentId =
     session?.role === 'student' && assignedShare && assignedShare.active ? assignedShare.experimentId : null;
 
@@ -458,7 +447,6 @@ export default function App() {
         return;
       }
       getCounters(id);
-      completeShownRef.current = null;
       setCompleteOpen(false);
       setSimState((prev) => {
         const next = {
@@ -482,7 +470,6 @@ export default function App() {
   );
 
   const handleReset = useCallback(() => {
-    completeShownRef.current = null;
     setCompleteOpen(false);
     setSimState((prev) => {
       const next = {
@@ -1203,7 +1190,10 @@ export default function App() {
         onSelectExperiment={handleSelectExperiment}
         onSelectTab={setActiveTab}
         onToggleConsole={() => setConsoleOpen((o) => !o)}
-        onSwitchPortalView={setPortalView}
+        onSwitchPortalView={(view) => {
+          if (view === 'manual') setManualTargetExp(simState.experimentId);
+          setPortalView(view);
+        }}
         onToggleTheme={toggleTheme}
         onSignOut={handleSignOut}
         onReset={handleReset}
@@ -1211,7 +1201,15 @@ export default function App() {
 
       {portalView === 'teacher_dashboard' && session.role === 'admin' ? (
         <TeacherDashboard
-          onLogout={handleSignOut}
+          teacherSession={session}
+          onUpdateTeacherSession={(partial) =>
+            setSession((prev) => (prev ? { ...prev, ...partial } : prev))
+          }
+          onOpenLabBench={() => setPortalView('lab')}
+          onOpenManual={() => {
+            setManualTargetExp(simState.experimentId);
+            setPortalView('manual');
+          }}
           adminUid={session.uid}
         />
       ) : portalView === 'student_dashboard' && session.role === 'student' ? (
@@ -1220,7 +1218,24 @@ export default function App() {
           vault={vault}
           practiceMode={practiceMode}
           assignedShare={assignedShare}
-          onOpenLab={() => setPortalView('lab')}
+          onOpenLab={(expId) => {
+            if (expId) handleSelectExperiment(expId);
+            setPortalView('lab');
+          }}
+          onOpenManual={(expId) => {
+            setManualTargetExp(expId ?? simState.experimentId);
+            setPortalView('manual');
+          }}
+        />
+      ) : portalView === 'manual' ? (
+        <ManualBookView
+          initialExperimentId={manualTargetExp ?? simState.experimentId}
+          lockedExperimentId={lockedExperimentId}
+          completedExperimentIds={vault?.completedExperimentIds ?? []}
+          onOpenBench={(expId) => {
+            handleSelectExperiment(expId);
+            setPortalView('lab');
+          }}
         />
       ) : (
         <>
@@ -1237,6 +1252,10 @@ export default function App() {
                 onUpdate={handleConsoleUpdate}
                 onRecordObservation={handleRecordObservation}
                 onAutoPopulateDemo={handleAutoPopulateDemo}
+                onOpenFullManual={() => {
+                  setManualTargetExp(simState.experimentId);
+                  setPortalView('manual');
+                }}
                 saveStatus={saveStatus}
                 practiceMode={practiceMode}
                 onSignOut={handleSignOut}

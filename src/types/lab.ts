@@ -31,8 +31,12 @@ export interface ExperimentMeta {
   equations: string[];
   procedureSteps: string[];
   cameraPresets: CameraPreset[];
-  /** YouTube video ID embedded on the Manual tab as a real-lab reference. */
+  /** Primary YouTube animation/demo video ID shown on the Manual Video tab. */
   videoId?: string;
+  videoTitle?: string;
+  /** Optional secondary lab/software demonstration video ID. */
+  altVideoId?: string;
+  altVideoTitle?: string;
 }
 
 export interface ObservationRow {
@@ -47,10 +51,10 @@ export interface SimulationState {
 
   // Common titration / burette state (Exp 1, 2, 3, 5)
   sampleAdded: boolean; // Poured/pipetted sample into conical flask / beaker
-  flaskStation: 'stirrer' | 'burner' | 'balance';
-  sourceBeakerStation: 'prep_pad' | 'burner' | 'balance';
+  flaskStation: 'stirrer' | 'burner' | 'balance' | 'bench';
+  sourceBeakerStation: 'prep_pad' | 'burner' | 'balance' | 'bench';
   sourceBeakerVolumeMl: number; // Remaining volume in stock beaker (0..50 mL)
-  pipetteLocation: 'stand' | 'beaker' | 'flask';
+  pipetteLocation: 'stand' | 'beaker' | 'flask' | 'bench';
   pipetteVolumeMl: number; // Currently held volume inside 3D volumetric pipette (0..10 or 25 mL)
   flaskSampleVolumeMl: number; // Exact mL transferred into conical flask
   flaskWarmedC: number; // Temperature of active vessel (°C, rises on burner)
@@ -167,8 +171,8 @@ export type LabAction =
   | { type: 'place_cathode'; onScale: boolean }
   | { type: 'set_cathode_lifted'; lifted: boolean }
   | { type: 'set_cuvette_inserted'; inserted: boolean }
-  | { type: 'place_flask_station'; station: 'stirrer' | 'burner' | 'balance' }
-  | { type: 'place_source_beaker_station'; station: 'prep_pad' | 'burner' | 'balance' }
-  | { type: 'dock_pipette'; location: 'stand' | 'beaker' | 'flask' }
+  | { type: 'place_flask_station'; station: 'stirrer' | 'burner' | 'balance' | 'bench' }
+  | { type: 'place_source_beaker_station'; station: 'prep_pad' | 'burner' | 'balance' | 'bench' }
+  | { type: 'dock_pipette'; location: 'stand' | 'beaker' | 'flask' | 'bench' }
   | { type: 'pipette_draw'; volumeMl: number }
   | { type: 'pipette_dispense'; volumeMl: number; deltaDispensedMl: number };

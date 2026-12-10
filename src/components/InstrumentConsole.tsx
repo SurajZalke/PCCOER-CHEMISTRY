@@ -1,4 +1,4 @@
-import { Check, Droplets, FlaskConical, Play, Pause, Plus, Thermometer, Zap } from 'lucide-react';
+import { BookOpen, Check, Droplets, FlaskConical, Play, Pause, Plus, Thermometer, Zap } from 'lucide-react';
 import { getExperimentMeta } from '../data/experiments';
 import { MOLECULES } from '../data/molecules';
 import {
@@ -16,6 +16,7 @@ import {
   SAMPLE_PRESETS,
 } from '../simulation/chemistryEngine';
 import { ConsoleTab, MoleculeKey, SimulationState } from '../types/lab';
+import { ExperimentManualSheet } from './ManualBookView';
 import { ScientificPlot } from './ScientificPlot';
 
 interface InstrumentConsoleProps {
@@ -25,6 +26,7 @@ interface InstrumentConsoleProps {
   onUpdate: (updater: (prev: SimulationState) => SimulationState) => void;
   onRecordObservation: () => void;
   onAutoPopulateDemo: () => void;
+  onOpenFullManual?: () => void;
   saveStatus?: 'idle' | 'saving' | 'saved' | 'error';
   practiceMode?: boolean;
   onSignOut?: () => void;
@@ -38,6 +40,7 @@ export function InstrumentConsole({
   onUpdate,
   onRecordObservation,
   onAutoPopulateDemo,
+  onOpenFullManual,
   saveStatus = 'idle',
   practiceMode = false,
   onSignOut,
@@ -341,7 +344,16 @@ export function InstrumentConsole({
       <div className="flex-1 overflow-y-auto lab-scroll p-4 space-y-4">
         {activeTab === 'controls' && (
           <>
-            {renderPrimaryReadout()}
+            <div className="space-y-1.5">
+              <div className="text-[10px] font-mono uppercase tracking-wider font-semibold text-slate-500 dark:text-slate-400">
+                01 · Live Instrument Readout
+              </div>
+              {renderPrimaryReadout()}
+            </div>
+
+            <div className="text-[10px] font-mono uppercase tracking-wider font-semibold text-slate-500 dark:text-slate-400 pt-1">
+              02 · Apparatus &amp; Reagent Controls
+            </div>
 
             {/* TITRATION CONTROLS (Exp 1, 2, 3, 5) */}
             {isTitration && (
@@ -394,7 +406,9 @@ export function InstrumentConsole({
                         ? 'Magnetic Stirrer'
                         : simState.flaskStation === 'burner'
                         ? `Burner (${Math.round(simState.flaskWarmedC)}°C)`
-                        : 'Digital Balance'}
+                        : simState.flaskStation === 'balance'
+                        ? 'Digital Balance'
+                        : 'Free Benchtop'}
                     </div>
                   </div>
                   <div className="rounded bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 px-2.5 py-1.5">
@@ -716,6 +730,8 @@ export function InstrumentConsole({
                       ? 'Bunsen Burner (Fast Cure)'
                       : simState.flaskStation === 'balance'
                       ? 'Digital Balance'
+                      : simState.flaskStation === 'bench'
+                      ? 'Free Benchtop'
                       : 'Reaction Tray'}
                   </span>
                 </div>
@@ -1330,7 +1346,12 @@ export function InstrumentConsole({
             )}
 
             {/* Live Graph preview directly in Controls for quantitative experiments */}
-            <ScientificPlot simState={simState} />
+            <div className="space-y-1.5 pt-1">
+              <div className="text-[10px] font-mono uppercase tracking-wider font-semibold text-slate-500 dark:text-slate-400">
+                03 · Calibration &amp; Titration Curve
+              </div>
+              <ScientificPlot simState={simState} />
+            </div>
           </>
         )}
 
@@ -1402,67 +1423,23 @@ export function InstrumentConsole({
         )}
 
         {activeTab === 'theory' && (
-          <div className="space-y-4 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
-            {meta.videoId && (
-              <div className="border border-slate-200 dark:border-slate-800 rounded-md bg-white dark:bg-slate-900 p-3.5 space-y-2.5">
-                <div className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-white">
-                  <Play className="w-3.5 h-3.5 text-rose-500" />
-                  Reference Video
-                </div>
-                <div className="relative w-full overflow-hidden rounded-md bg-slate-900" style={{ paddingTop: '56.25%' }}>
-                  <iframe
-                    className="absolute inset-0 h-full w-full"
-                    src={`https://www.youtube.com/embed/${meta.videoId}?rel=0`}
-                    title={`${meta.shortTitle} reference video`}
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                    allowFullScreen
-                    loading="lazy"
-                  />
-                </div>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Watch how the real bench procedure is performed, then replicate it in the 3D lab above.
-                </p>
+          <div className="space-y-4">
+            {onOpenFullManual && (
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-sky-200 dark:border-sky-800 bg-sky-50/70 dark:bg-sky-950/30 px-3.5 py-2.5">
+                <span className="text-xs font-medium text-sky-900 dark:text-sky-200">
+                  Prefer full-screen reading with Index &amp; PDF?
+                </span>
+                <button
+                  type="button"
+                  onClick={onOpenFullManual}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-sky-700 hover:bg-sky-800 text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                >
+                  <BookOpen className="w-3.5 h-3.5" />
+                  <span>Open Lab Manual</span>
+                </button>
               </div>
             )}
-
-            <div className="border border-slate-200 dark:border-slate-800 rounded-md bg-white dark:bg-slate-900 p-3.5 space-y-2">
-              <div className="font-semibold text-slate-900 dark:text-white">Aim</div>
-              <p>{meta.aim}</p>
-            </div>
-
-            <div className="border border-slate-200 dark:border-slate-800 rounded-md bg-white dark:bg-slate-900 p-3.5 space-y-2">
-              <div className="font-semibold text-slate-900 dark:text-white">Apparatus & Chemicals</div>
-              <ul className="list-disc pl-4 space-y-0.5 text-slate-600">
-                {meta.apparatus.map((a) => (
-                  <li key={a}>{a}</li>
-                ))}
-              </ul>
-              <div className="pt-2 font-semibold text-slate-900 dark:text-white">Reagents</div>
-              <ul className="list-disc pl-4 space-y-0.5 text-slate-600">
-                {meta.chemicals.map((c) => (
-                  <li key={c}>{c}</li>
-                ))}
-              </ul>
-            </div>
-
-            <div className="border border-slate-200 dark:border-slate-800 rounded-md bg-white dark:bg-slate-900 p-3.5 space-y-2">
-              <div className="font-semibold text-slate-900 dark:text-white">Theory & Governing Equations</div>
-              <p>{meta.theorySummary}</p>
-              <div className="pt-1 space-y-1 font-mono text-[11px] text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded p-2.5">
-                {meta.equations.map((eq) => (
-                  <div key={eq}>{eq}</div>
-                ))}
-              </div>
-            </div>
-
-            <div className="border border-slate-200 dark:border-slate-800 rounded-md bg-white dark:bg-slate-900 p-3.5 space-y-2">
-              <div className="font-semibold text-slate-900 dark:text-white">Procedure Steps</div>
-              <ol className="list-decimal pl-4 space-y-1.5">
-                {meta.procedureSteps.map((s) => (
-                  <li key={s}>{s}</li>
-                ))}
-              </ol>
-            </div>
+            <ExperimentManualSheet experimentId={simState.experimentId} compact />
           </div>
         )}
       </div>

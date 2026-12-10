@@ -1,5 +1,5 @@
 import { User } from 'firebase/auth';
-import { sha256 } from '@noble/hashes/sha256';
+import { sha256 } from '@noble/hashes/sha2.js';
 import {
   addDoc,
   collection,
@@ -526,7 +526,7 @@ async function provisionStudentCredentialsAndVault(params: {
     handsOnActions: params.handsOnActions ?? 0,
     consoleActions: params.consoleActions ?? 0,
     lastExperimentId: params.lastExperimentId ?? '',
-    lastActivitySummary: params.lastActivitySummary ?? 'Registered by Teacher Admin (default password = ERP)',
+    lastActivitySummary: params.lastActivitySummary ?? 'Registered by Faculty',
     lastSyncNonce: '',
     lastSyncProof: '',
     createdAt: serverTimestamp(),

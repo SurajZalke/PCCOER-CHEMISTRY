@@ -4,7 +4,6 @@ import {
   CheckCircle2,
   Clock,
   FlaskConical,
-  GraduationCap,
   RotateCcw,
   X,
 } from 'lucide-react';
@@ -56,7 +55,6 @@ export function LabCompleteOverlay({
     { label: 'Readings Captured', value: String(readingsCount), Icon: Beaker },
     { label: 'Observations Logged', value: String(rows.length), Icon: FlaskConical },
     { label: 'Time on Bench', value: formatDuration(durationSec), Icon: Clock },
-    { label: 'Mode', value: practiceMode ? 'Practice' : 'Recorded', Icon: GraduationCap },
   ];
 
   return (
@@ -102,17 +100,11 @@ export function LabCompleteOverlay({
 
         <div className="px-6 py-5 space-y-5">
           {/* Session status */}
-          <div
-            className={`flex items-start gap-2.5 rounded-lg border p-3 text-xs leading-relaxed ${
-              practiceMode
-                ? 'border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200'
-                : 'border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200'
-            }`}
-          >
+          <div className="flex items-start gap-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-3 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
             <FlaskConical className="mt-0.5 h-4 w-4 shrink-0" />
             <span>
               {practiceMode
-                ? 'This was a practice session — your readings are not recorded against your ERP. Open your teacher’s shared lab link to file a real practical.'
+                ? 'This session is not connected to a student record, so readings will not be added to your ERP.'
                 : `Recorded live to your ERP dossier${assignedShare ? ` for ${assignedShare.experimentNumber} — ${assignedShare.experimentTitle}` : ''}.${
                     saveStatus === 'saving' ? ' Final sync in progress…' : ''
                   }`}
@@ -120,7 +112,7 @@ export function LabCompleteOverlay({
           </div>
 
           {/* Summary tiles */}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             {summary.map(({ label, value, Icon }) => (
               <div
                 key={label}

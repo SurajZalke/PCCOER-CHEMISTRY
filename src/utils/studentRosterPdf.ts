@@ -73,6 +73,7 @@ export async function extractStudentRosterFromPdf(file: File): Promise<ParsedStu
 
     return parseStudentRosterLines(orderedLines);
   } finally {
-    await pdf.destroy();
+    await pdf.cleanup();
+    await loadingTask.destroy();
   }
 }

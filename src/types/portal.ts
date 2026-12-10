@@ -4,7 +4,19 @@ export type DepartmentCode = 'CO' | 'IT' | 'AI' | 'EC';
 export type SectionCode = 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H' | 'I' | 'J';
 export type ThemeMode = 'light' | 'dark';
 export type UserRole = 'student' | 'admin';
-export type PortalView = 'lab' | 'teacher_dashboard' | 'student_dashboard';
+export type PortalView = 'lab' | 'manual' | 'teacher_dashboard' | 'student_dashboard';
+
+export interface StudentProfile {
+  erpNumber: string;
+  name: string;
+  section: string;
+  rollNumber: string;
+  year: string;
+  email: string;
+  createdAt?: unknown;
+  lastLogin?: unknown;
+  usingDefaultPassword?: boolean;
+}
 
 export interface AuthSession {
   role: UserRole;

@@ -1,0 +1,37 @@
+﻿=== npm run lint ===
+
+> react-example@0.0.0 lint
+> tsc --noEmit
+
+
+=== npm run build ===
+
+> react-example@0.0.0 build
+> vite build
+
+node.exe : [33m(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the 
+default in a future major version of Vite:
+At line:1 char:1
++ & "C:\Program Files\nodejs/node.exe" "C:\Users\suraj\AppData\Roaming\ ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ([33m(!) Your V...ersion of Vite::String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  - `__dirname` (vite.config.ts:22:40). Use `import.meta.dirname` instead
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.[39m
+[36mvite v8.4.1 [32mbuilding client environment for production...[36m[39m
+transforming...
+Γ£ô 2105 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                        1.40 kB Γöé gzip:   0.67 kB
+dist/assets/index-CHHYO0-g.css        50.46 kB Γöé gzip:   9.05 kB
+dist/assets/index.esm-GSh8Pdiq.js     16.97 kB Γöé gzip:   5.96 kB
+dist/assets/index-DNgGmkYG.js      1,784.93 kB Γöé gzip: 500.71 kB
+
+[33m[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.[39m
+[32mΓ£ô built in 1.70s[39m

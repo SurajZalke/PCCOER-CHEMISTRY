@@ -86,12 +86,22 @@ export function LabViewport({ simState, theme, onLabAction }: LabViewportProps) 
           <div className="mt-2 inline-flex flex-wrap items-center gap-2 rounded bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 px-2.5 py-1 text-[11px] font-mono text-slate-800 dark:text-slate-200 shadow-sm">
             {simState.flaskStation !== 'stirrer' && (
               <span>
-                Vessel: {simState.flaskStation === 'burner' ? `Bunsen Burner (${Math.round(simState.flaskWarmedC)}°C)` : 'Digital Balance'}
+                Vessel:{' '}
+                {simState.flaskStation === 'burner'
+                  ? `Bunsen Burner (${Math.round(simState.flaskWarmedC)}°C)`
+                  : simState.flaskStation === 'balance'
+                  ? 'Digital Balance'
+                  : 'Free Benchtop'}
               </span>
             )}
             {simState.sourceBeakerStation !== 'prep_pad' && (
               <span>
-                Beaker: {simState.sourceBeakerStation === 'burner' ? 'Burner' : 'Balance'}
+                Beaker:{' '}
+                {simState.sourceBeakerStation === 'burner'
+                  ? 'Burner'
+                  : simState.sourceBeakerStation === 'balance'
+                  ? 'Balance'
+                  : 'Free Benchtop'}
               </span>
             )}
             {simState.pipetteVolumeMl > 0.01 && (

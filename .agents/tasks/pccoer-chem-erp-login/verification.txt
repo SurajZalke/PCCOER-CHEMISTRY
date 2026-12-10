@@ -1,0 +1,37 @@
+=== F-1 FIX ===
+File: src/hooks/useAuth.ts
+Change: In login(), the email construction now special-cases erp === 'admin001':
+  const email = erp === 'admin001' ? ADMIN_EMAIL : ${erp}@pccoer.edu.in;
+This maps the UI-advertised credential 'ADMIN001' to 'admin@pccoer.edu.in',
+so isAdmin is set true and TeacherDashboard becomes reachable.
+
+=== LINT RESULT ===
+Command: npm run lint  (tsc --noEmit)
+Exit code: 0
+Output: (empty — no errors)
+
+=== BUILD RESULT ===
+Command: npm run build  (vite build)
+Exit code: 0
+Output:
+  vite v8.4.1 building client environment for production...
+  2105 modules transformed
+  dist/index.html                        1.40 kB | gzip:   0.67 kB
+  dist/assets/index-C1gR2NED.css        40.80 kB | gzip:   7.79 kB
+  dist/assets/index-srujSvGE.js      1,756.44 kB | gzip: 495.27 kB
+  built in 1.60s
+
+--- Verification run: 2026-12-05 17:35:38 ---
+
+[1] npx tsc --noEmit
+Exit code: 0 (no errors)
+
+[2] npm run build
+Exit code: 0
+Output:
+  dist/index.html                        1.40 kB
+  dist/assets/index-CDNYABf2.css        56.78 kB
+  dist/assets/index.esm-RNSK_r1F.js     16.97 kB
+  dist/assets/index-YyyhmOtk.js      1,801.19 kB
+  Built in 1.68s (2106 modules transformed)
+  Warning: chunk >500kB (pre-existing, unrelated to this change)

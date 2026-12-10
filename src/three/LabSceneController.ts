@@ -127,6 +127,12 @@ export class LabSceneController {
   private burnerRig: BurnerStationRig | null = null;
   private pipetteRig: VolumetricPipetteRig | null = null;
   private pipetteMeta: DraggableMeta | null = null;
+  private vesselMeta: DraggableMeta | null = null;
+  private sourceBeakerMeta: DraggableMeta | null = null;
+  private cuvetteMeta: DraggableMeta | null = null;
+  private crucibleMeta: DraggableMeta | null = null;
+  private crucibleLidMeta: DraggableMeta | null = null;
+  private cathodeMeta: DraggableMeta | null = null;
   private stirrerRig: ReturnType<typeof createMagneticStirrer> | null = null;
   private phRig: PHMeterRig | null = null;
   private condRig: ConductometerRig | null = null;
@@ -143,6 +149,7 @@ export class LabSceneController {
   private cuvettePourZones: DragDropZone[] = [];
   private flaskPourZones: DragDropZone[] = [];
   private pipetteZones: DragDropZone[] = [];
+  private stationZoneLinks: Array<{ zone: DragDropZone; anchor: THREE.Vector3; offset?: THREE.Vector3 }> = [];
   private stirrerPlatePos = new THREE.Vector3();
   private beakerPadPos = new THREE.Vector3();
   private burnerGauzePos = new THREE.Vector3();
@@ -170,7 +177,8 @@ export class LabSceneController {
   private pourTriggered = false;
   private manualRodActive = false;
   private dragPlaneAnchor = new THREE.Vector3();
-  private dragPlaneNormal = new THREE.Vector3(0, 1, 0);
+  private dragGrabOffset = new THREE.Vector3();
+  private dragHoverTargetY = 0.24;
   private pipetteSubMode: 'move' | 'volume' | 'undecided' = 'move';
   private pipetteDragStartVol = 0;
   private pipetteLastEmittedVol = 0;
@@ -325,6 +333,12 @@ export class LabSceneController {
     this.burnerRig = null;
     this.pipetteRig = null;
     this.pipetteMeta = null;
+    this.vesselMeta = null;
+    this.sourceBeakerMeta = null;
+    this.cuvetteMeta = null;
+    this.crucibleMeta = null;
+    this.crucibleLidMeta = null;
+    this.cathodeMeta = null;
     this.stirrerRig = null;
     this.phRig = null;
     this.condRig = null;
@@ -338,6 +352,7 @@ export class LabSceneController {
     this.cuvettePourZones = [];
     this.flaskPourZones = [];
     this.pipetteZones = [];
+    this.stationZoneLinks = [];
     this.coalPourZone = null;
     this.lidCrucibleZone = null;
     this.trackedDraggables = [];
@@ -376,6 +391,7 @@ export class LabSceneController {
       hint,
       homePos: obj.position.clone(),
       homeRot: obj.rotation.clone(),
+      restY: obj.position.y,
       hoverY,
       tiltRad: 0.92,
       pourColor,
@@ -412,19 +428,43 @@ export class LabSceneController {
       this.balancePanPos.set(1.68, 0.29, -0.44);
       this.pipetteStandPos.set(-0.88, 0.22, -0.55);
 
-      // Station 2: Compact Top-Loading Digital Balance (Right Rear)
+      // Station 2: Compact Top-Loading Digital Balance (Right Rear) — displaceable on bench
       const balance = createCompactBalanceRig(this.matOpts, 'TOP-LOAD BALANCE · 0.01 g');
       balance.group.position.set(1.68, 0, -0.38);
       this.balanceRig = balance;
       this.experimentGroup.add(balance.group);
+      registerDraggable(balance.group, {
+        dragKind: 'bench_prop',
+        root: balance.group,
+        targetId: 'bench_balance',
+        label: 'Digital Top-Load Balance',
+        hint: 'Drag across benchtop to reposition Balance station',
+        homePos: balance.group.position.clone(),
+        homeRot: new THREE.Euler(),
+        restY: 0,
+        linkedPosRef: this.balancePanPos,
+        linkedOffset: new THREE.Vector3(0, 0.29, -0.06),
+      });
 
-      // Station 3: Bunsen Burner + Tripod Warming Station (Left Front-Clear)
+      // Station 3: Bunsen Burner + Tripod Warming Station — displaceable on bench
       const burner = createBurnerStationRig();
       burner.group.position.set(-1.92, 0, 0.12);
       this.burnerRig = burner;
       this.experimentGroup.add(burner.group);
+      registerDraggable(burner.group, {
+        dragKind: 'bench_prop',
+        root: burner.group,
+        targetId: 'bench_burner',
+        label: 'Bunsen Burner & Tripod',
+        hint: 'Drag across benchtop to reposition Heating station',
+        homePos: burner.group.position.clone(),
+        homeRot: new THREE.Euler(),
+        restY: 0,
+        linkedPosRef: this.burnerGauzePos,
+        linkedOffset: new THREE.Vector3(0, 0.5, 0),
+      });
 
-      // Station 4: Ceramic Sample Prep Pad + Pipette Cradle Stand
+      // Station 4: Ceramic Sample Prep Pad + Pipette Cradle Stand — displaceable on bench
       const prepPad = new THREE.Mesh(
         new THREE.CylinderGeometry(0.42, 0.44, 0.02, 24),
         new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.4 }),
@@ -432,10 +472,34 @@ export class LabSceneController {
       prepPad.position.set(-1.18, 0.01, 0.72);
       prepPad.receiveShadow = true;
       this.experimentGroup.add(prepPad);
+      registerDraggable(prepPad, {
+        dragKind: 'bench_prop',
+        root: prepPad,
+        targetId: 'bench_prep_pad',
+        label: 'Sample Prep Pad',
+        hint: 'Drag across benchtop to reposition prep pad',
+        homePos: prepPad.position.clone(),
+        homeRot: new THREE.Euler(),
+        restY: 0.01,
+        linkedPosRef: this.beakerPadPos,
+        linkedOffset: new THREE.Vector3(0, 0.01, 0),
+      });
 
       const pipStand = createPipetteStandRig();
       pipStand.group.position.set(-0.88, 0, -0.58);
       this.experimentGroup.add(pipStand.group);
+      registerDraggable(pipStand.group, {
+        dragKind: 'bench_prop',
+        root: pipStand.group,
+        targetId: 'bench_pipette_stand',
+        label: 'Pipette Cradle Stand',
+        hint: 'Drag across benchtop to reposition Pipette stand',
+        homePos: pipStand.group.position.clone(),
+        homeRot: new THREE.Euler(),
+        restY: 0,
+        linkedPosRef: this.pipetteStandPos,
+        linkedOffset: new THREE.Vector3(0, 0.22, 0.03),
+      });
 
       // Movable 250 mL Conical Flask
       const flask = createConicalFlask(this.matOpts);
@@ -449,43 +513,51 @@ export class LabSceneController {
       this.vesselRig = flask;
       this.experimentGroup.add(flask.group);
 
-      registerDraggable(flask.group, {
+      const zFlaskStir: DragDropZone = {
+        id: 'flask_stirrer',
+        label: 'Place Flask on Magnetic Stirrer Plate',
+        position: this.stirrerPlatePos.clone(),
+        radius: 0.54,
+        colliderHalfExtents: new THREE.Vector3(0.52, 0.65, 0.52),
+        action: { type: 'place_flask_station', station: 'stirrer' },
+      };
+      const zFlaskBurn: DragDropZone = {
+        id: 'flask_burner',
+        label: 'Place Flask on Bunsen Burner Tripod (Warm)',
+        position: this.burnerGauzePos.clone(),
+        radius: 0.54,
+        colliderHalfExtents: new THREE.Vector3(0.5, 0.65, 0.5),
+        action: { type: 'place_flask_station', station: 'burner' },
+      };
+      const zFlaskBal: DragDropZone = {
+        id: 'flask_balance',
+        label: 'Weigh Conical Flask on Digital Balance',
+        position: this.balancePanPos.clone(),
+        radius: 0.54,
+        colliderHalfExtents: new THREE.Vector3(0.5, 0.65, 0.5),
+        action: { type: 'place_flask_station', station: 'balance' },
+      };
+      this.stationZoneLinks.push(
+        { zone: zFlaskBurn, anchor: this.burnerGauzePos },
+        { zone: zFlaskBal, anchor: this.balancePanPos },
+      );
+
+      const flaskMeta: DraggableMeta = {
         dragKind: 'pick_place',
         root: flask.group,
         targetId: 'titration_flask',
         label: '250 mL Conical Flask',
-        hint: 'Drag flask between Magnetic Stirrer, Bunsen Burner, and Balance',
+        hint: 'Drag across benchtop anywhere, or drop onto Stirrer, Burner, or Balance',
         homePos: startFlaskPos.clone(),
         homeRot: new THREE.Euler(),
+        restY: 0,
+        freeBenchPos: null,
         hoverY: 1.45,
         colliderHalfExtents: new THREE.Vector3(0.4, 0.55, 0.4),
-        dropZones: [
-          {
-            id: 'flask_stirrer',
-            label: 'Place Flask on Magnetic Stirrer Plate',
-            position: this.stirrerPlatePos.clone(),
-            radius: 0.54,
-            colliderHalfExtents: new THREE.Vector3(0.52, 0.65, 0.52),
-            action: { type: 'place_flask_station', station: 'stirrer' },
-          },
-          {
-            id: 'flask_burner',
-            label: 'Place Flask on Bunsen Burner Tripod (Warm)',
-            position: this.burnerGauzePos.clone(),
-            radius: 0.54,
-            colliderHalfExtents: new THREE.Vector3(0.5, 0.65, 0.5),
-            action: { type: 'place_flask_station', station: 'burner' },
-          },
-          {
-            id: 'flask_balance',
-            label: 'Weigh Conical Flask on Digital Balance',
-            position: this.balancePanPos.clone(),
-            radius: 0.54,
-            colliderHalfExtents: new THREE.Vector3(0.5, 0.65, 0.5),
-            action: { type: 'place_flask_station', station: 'balance' },
-          },
-        ],
-      });
+        dropZones: [zFlaskStir, zFlaskBurn, zFlaskBal],
+      };
+      this.vesselMeta = flaskMeta;
+      registerDraggable(flask.group, flaskMeta);
 
       // Movable 100 mL Stock Sample Beaker (source for volumetric pipette OR pour-over transfer)
       const isStd = state.exp1Part === 'standardization';
@@ -512,47 +584,54 @@ export class LabSceneController {
       };
       this.flaskPourZones.push(flaskPourZone);
 
+      const zBeakerPad: DragDropZone = {
+        id: 'beaker_pad',
+        label: 'Return Stock Beaker to Prep Pad',
+        position: this.beakerPadPos.clone(),
+        radius: 0.52,
+        colliderHalfExtents: new THREE.Vector3(0.48, 0.6, 0.48),
+        action: { type: 'place_source_beaker_station', station: 'prep_pad' },
+      };
+      const zBeakerBal: DragDropZone = {
+        id: 'beaker_balance',
+        label: 'Weigh Stock Beaker on Digital Balance',
+        position: this.balancePanPos.clone(),
+        radius: 0.54,
+        colliderHalfExtents: new THREE.Vector3(0.5, 0.65, 0.5),
+        action: { type: 'place_source_beaker_station', station: 'balance' },
+      };
+      const zBeakerBurn: DragDropZone = {
+        id: 'beaker_burner',
+        label: 'Warm Stock Beaker on Bunsen Burner',
+        position: this.burnerGauzePos.clone(),
+        radius: 0.54,
+        colliderHalfExtents: new THREE.Vector3(0.5, 0.65, 0.5),
+        action: { type: 'place_source_beaker_station', station: 'burner' },
+      };
+      this.stationZoneLinks.push(
+        { zone: zBeakerPad, anchor: this.beakerPadPos },
+        { zone: zBeakerBal, anchor: this.balancePanPos },
+        { zone: zBeakerBurn, anchor: this.burnerGauzePos },
+      );
+
       const beakerMeta: DraggableMeta = {
         dragKind: 'pick_place',
         root: stockBeaker.group,
         targetId: 'add_sample',
         label: `Stock Sample Beaker (${stockLabel})`,
-        hint: 'Move beaker to Balance/Burner, pour into Flask, or use Volumetric Pipette',
+        hint: 'Drag anywhere on benchtop, Balance/Burner, or pour into Flask',
         homePos: startBeakerPos.clone(),
         homeRot: new THREE.Euler(),
+        restY: 0,
+        freeBenchPos: null,
         hoverY: 1.5,
         tiltRad: 0.9,
         pourColor: 0xdbeafe,
         colliderHalfExtents: new THREE.Vector3(0.36, 0.48, 0.36),
-        dropZones: [
-          {
-            id: 'beaker_pad',
-            label: 'Return Stock Beaker to Prep Pad',
-            position: this.beakerPadPos.clone(),
-            radius: 0.52,
-            colliderHalfExtents: new THREE.Vector3(0.48, 0.6, 0.48),
-            action: { type: 'place_source_beaker_station', station: 'prep_pad' },
-          },
-          {
-            id: 'beaker_balance',
-            label: 'Weigh Stock Beaker on Digital Balance',
-            position: this.balancePanPos.clone(),
-            radius: 0.54,
-            colliderHalfExtents: new THREE.Vector3(0.5, 0.65, 0.5),
-            action: { type: 'place_source_beaker_station', station: 'balance' },
-          },
-          {
-            id: 'beaker_burner',
-            label: 'Warm Stock Beaker on Bunsen Burner',
-            position: this.burnerGauzePos.clone(),
-            radius: 0.54,
-            colliderHalfExtents: new THREE.Vector3(0.5, 0.65, 0.5),
-            action: { type: 'place_source_beaker_station', station: 'burner' },
-          },
-          flaskPourZone,
-        ],
+        dropZones: [zBeakerPad, zBeakerBal, zBeakerBurn, flaskPourZone],
         onTapAction: { type: 'dock_pipette', location: 'beaker' },
       };
+      this.sourceBeakerMeta = beakerMeta;
       registerDraggable(stockBeaker.group, beakerMeta);
       this.trackedDraggables.push(beakerMeta);
 
@@ -576,6 +655,7 @@ export class LabSceneController {
         colliderHalfExtents: new THREE.Vector3(0.42, 0.65, 0.42),
         action: { type: 'dock_pipette', location: 'stand' },
       };
+      this.stationZoneLinks.push({ zone: pipStandZone, anchor: this.pipetteStandPos });
       const pipBeakerZone: DragDropZone = {
         id: 'pip_beaker',
         label: `Insert Pipette into ${stockLabel} Beaker to Draw`,
@@ -599,9 +679,11 @@ export class LabSceneController {
         root: pipette.group,
         targetId: 'pipette_body',
         label: '10 mL Volumetric Pipette',
-        hint: 'Drag to Stock Beaker (drag Up to draw mL) -> Drag to Flask (drag Down to dispense)',
+        hint: 'Drag across benchtop, or dock into Stock Beaker / Conical Flask',
         homePos: startPipPos.clone(),
         homeRot: new THREE.Euler(),
+        restY: 0.22,
+        freeBenchPos: null,
         hoverY: 1.32,
         colliderHalfExtents: new THREE.Vector3(0.22, 0.72, 0.22),
         dropZones: this.pipetteZones,
@@ -807,6 +889,18 @@ export class LabSceneController {
       prepPad.position.set(-1.55, 0.01, 0.45);
       prepPad.receiveShadow = true;
       this.experimentGroup.add(prepPad);
+      registerDraggable(prepPad, {
+        dragKind: 'bench_prop',
+        root: prepPad,
+        targetId: 'bench_prep_pad_3',
+        label: 'Bench Prep Pad',
+        hint: 'Drag across benchtop to reposition pad',
+        homePos: prepPad.position.clone(),
+        homeRot: new THREE.Euler(),
+        restY: 0.01,
+        linkedPosRef: this.burnerGauzePos,
+        linkedOffset: new THREE.Vector3(0, 0.01, 0),
+      });
 
       const beaker = createBeaker(this.matOpts, 1.15, '100 mL');
       const startBeakerPos = state.flaskStation === 'burner' ? this.burnerGauzePos : this.stirrerPlatePos;
@@ -814,14 +908,26 @@ export class LabSceneController {
       this.vesselRig = beaker;
       this.experimentGroup.add(beaker.group);
 
-      registerDraggable(beaker.group, {
+      const zBeakerPrep3: DragDropZone = {
+        id: 'beaker_prep',
+        label: 'Move Beaker to Bench Prep Pad',
+        position: this.burnerGauzePos.clone(),
+        radius: 0.54,
+        colliderHalfExtents: new THREE.Vector3(0.5, 0.65, 0.5),
+        action: { type: 'place_flask_station', station: 'burner' },
+      };
+      this.stationZoneLinks.push({ zone: zBeakerPrep3, anchor: this.burnerGauzePos });
+
+      const beakerVesselMeta: DraggableMeta = {
         dragKind: 'pick_place',
         root: beaker.group,
         targetId: 'titration_flask',
         label: '100 mL Titration Beaker',
-        hint: 'Drag beaker between Magnetic Stirrer Plate and Bench Prep Pad',
+        hint: 'Drag across benchtop anywhere, or dock on Magnetic Stirrer / Prep Pad',
         homePos: startBeakerPos.clone(),
         homeRot: new THREE.Euler(),
+        restY: 0,
+        freeBenchPos: null,
         hoverY: 1.45,
         colliderHalfExtents: new THREE.Vector3(0.4, 0.55, 0.4),
         dropZones: [
@@ -833,27 +939,50 @@ export class LabSceneController {
             colliderHalfExtents: new THREE.Vector3(0.5, 0.65, 0.5),
             action: { type: 'place_flask_station', station: 'stirrer' },
           },
-          {
-            id: 'beaker_prep',
-            label: 'Move Beaker to Bench Prep Pad',
-            position: this.burnerGauzePos.clone(),
-            radius: 0.54,
-            colliderHalfExtents: new THREE.Vector3(0.5, 0.65, 0.5),
-            action: { type: 'place_flask_station', station: 'burner' },
-          },
+          zBeakerPrep3,
         ],
-      });
+      };
+      this.vesselMeta = beakerVesselMeta;
+      registerDraggable(beaker.group, beakerVesselMeta);
 
-      // Acid Stock Beaker + 25 mL Pipette
+      // Acid Stock Beaker + 25 mL Pipette (displaceable across benchtop)
       const stockAcid = createBeaker(this.matOpts, 0.95, 'HCl Stock');
       stockAcid.group.position.copy(this.beakerPadPos);
       stockAcid.stirBar.visible = false;
       this.sourceBeakerRig = stockAcid;
       this.experimentGroup.add(stockAcid.group);
+      const stockAcidMeta: DraggableMeta = {
+        dragKind: 'pick_place',
+        root: stockAcid.group,
+        targetId: 'stock_acid_beaker',
+        label: 'HCl Stock Beaker',
+        hint: 'Drag across benchtop to move Stock Beaker',
+        homePos: this.beakerPadPos.clone(),
+        homeRot: new THREE.Euler(),
+        restY: 0.02,
+        freeBenchPos: null,
+        colliderHalfExtents: new THREE.Vector3(0.36, 0.48, 0.36),
+        dropZones: [],
+        onTapAction: { type: 'dock_pipette', location: 'beaker' },
+      };
+      this.sourceBeakerMeta = stockAcidMeta;
+      registerDraggable(stockAcid.group, stockAcidMeta);
 
       const pipStand = createPipetteStandRig();
       pipStand.group.position.set(-0.88, 0, -0.65);
       this.experimentGroup.add(pipStand.group);
+      registerDraggable(pipStand.group, {
+        dragKind: 'bench_prop',
+        root: pipStand.group,
+        targetId: 'bench_pipette_stand_3',
+        label: 'Pipette Cradle Stand',
+        hint: 'Drag across benchtop to reposition Pipette stand',
+        homePos: pipStand.group.position.clone(),
+        homeRot: new THREE.Euler(),
+        restY: 0,
+        linkedPosRef: this.pipetteStandPos,
+        linkedOffset: new THREE.Vector3(0, 0.22, 0.03),
+      });
 
       const pipette = createVolumetricPipetteRig(this.matOpts, 25);
       const startPipPos =
@@ -874,6 +1003,7 @@ export class LabSceneController {
         colliderHalfExtents: new THREE.Vector3(0.42, 0.65, 0.42),
         action: { type: 'dock_pipette', location: 'stand' },
       };
+      this.stationZoneLinks.push({ zone: pipStandZone, anchor: this.pipetteStandPos });
       const pipBeakerZone: DragDropZone = {
         id: 'pip_beaker',
         label: 'Insert Pipette into Acid Stock Beaker to Draw',
@@ -897,9 +1027,11 @@ export class LabSceneController {
         root: pipette.group,
         targetId: 'pipette_body',
         label: '25 mL Volumetric Pipette',
-        hint: 'Drag to Stock Beaker (drag Up to draw mL) -> Drag to Titration Beaker',
+        hint: 'Drag across benchtop, or dock into Stock Beaker / Titration Beaker',
         homePos: startPipPos.clone(),
         homeRot: new THREE.Euler(),
+        restY: 0.22,
+        freeBenchPos: null,
         hoverY: 1.32,
         colliderHalfExtents: new THREE.Vector3(0.22, 0.72, 0.22),
         dropZones: this.pipetteZones,
@@ -1026,13 +1158,16 @@ export class LabSceneController {
         root: colRig.cuvetteGroup,
         targetId: 'colorimeter_cuvette',
         label: '1 cm Optical Cuvette',
-        hint: 'Drag cuvette between Bench Stand and Optical Well (or click to move)',
+        hint: 'Drag across benchtop, or drop onto Bench Stand / Optical Well',
         homePos: colRig.cuvetteGroup.position.clone(),
         homeRot: new THREE.Euler(),
+        restY: 0.14,
+        freeBenchPos: null,
         hoverY: 0.95,
         dropZones: cuvetteZones,
         onTapAction: { type: 'set_cuvette_inserted', inserted: !state.cuvetteInserted },
       };
+      this.cuvetteMeta = cuvMeta;
       registerDraggable(colRig.cuvetteGroup, cuvMeta);
       this.trackedDraggables.push(cuvMeta);
 
@@ -1093,11 +1228,35 @@ export class LabSceneController {
       burner.group.position.set(-1.68, 0, -0.35);
       this.burnerRig = burner;
       this.experimentGroup.add(burner.group);
+      registerDraggable(burner.group, {
+        dragKind: 'bench_prop',
+        root: burner.group,
+        targetId: 'bench_burner_6',
+        label: 'Bunsen Burner & Tripod',
+        hint: 'Drag across benchtop to reposition Burner station',
+        homePos: burner.group.position.clone(),
+        homeRot: new THREE.Euler(),
+        restY: 0,
+        linkedPosRef: this.burnerGauzePos,
+        linkedOffset: new THREE.Vector3(0, 0.5, 0),
+      });
 
       const balance = createCompactBalanceRig(this.matOpts, 'RESIN YIELD BALANCE · 0.01 g');
       balance.group.position.set(1.72, 0, 0.55);
       this.balanceRig = balance;
       this.experimentGroup.add(balance.group);
+      registerDraggable(balance.group, {
+        dragKind: 'bench_prop',
+        root: balance.group,
+        targetId: 'bench_balance_6',
+        label: 'Resin Yield Balance',
+        hint: 'Drag across benchtop to reposition Balance station',
+        homePos: balance.group.position.clone(),
+        homeRot: new THREE.Euler(),
+        restY: 0,
+        linkedPosRef: this.balancePanPos,
+        linkedOffset: new THREE.Vector3(0, 0.29, -0.06),
+      });
 
       const startBeakerPos =
         state.flaskStation === 'burner'
@@ -1107,14 +1266,37 @@ export class LabSceneController {
           : this.stirrerPlatePos;
       rRig.beakerRig.group.position.copy(startBeakerPos);
 
-      registerDraggable(rRig.beakerRig.group, {
+      const zResinBurn: DragDropZone = {
+        id: 'resin_burner',
+        label: 'Heat Beaker on Bunsen Burner Tripod',
+        position: this.burnerGauzePos.clone(),
+        radius: 0.56,
+        colliderHalfExtents: new THREE.Vector3(0.5, 0.65, 0.5),
+        action: { type: 'place_flask_station', station: 'burner' },
+      };
+      const zResinBal: DragDropZone = {
+        id: 'resin_balance',
+        label: 'Weigh Bakelite Beaker Yield on Digital Balance',
+        position: this.balancePanPos.clone(),
+        radius: 0.56,
+        colliderHalfExtents: new THREE.Vector3(0.5, 0.65, 0.5),
+        action: { type: 'place_flask_station', station: 'balance' },
+      };
+      this.stationZoneLinks.push(
+        { zone: zResinBurn, anchor: this.burnerGauzePos },
+        { zone: zResinBal, anchor: this.balancePanPos },
+      );
+
+      const resinMeta: DraggableMeta = {
         dragKind: 'pick_place',
         root: rRig.beakerRig.group,
         targetId: 'resin_beaker',
         label: '100 mL Reaction Beaker',
-        hint: 'Drag beaker onto Reaction Tray, Bunsen Burner (Heat), or Digital Balance',
+        hint: 'Drag anywhere on benchtop, or drop onto Mixing Tray, Burner, or Balance',
         homePos: startBeakerPos.clone(),
         homeRot: new THREE.Euler(),
+        restY: 0,
+        freeBenchPos: null,
         hoverY: 1.4,
         colliderHalfExtents: new THREE.Vector3(0.4, 0.55, 0.4),
         dropZones: [
@@ -1126,24 +1308,12 @@ export class LabSceneController {
             colliderHalfExtents: new THREE.Vector3(0.5, 0.65, 0.5),
             action: { type: 'place_flask_station', station: 'stirrer' },
           },
-          {
-            id: 'resin_burner',
-            label: 'Heat Beaker on Bunsen Burner Tripod',
-            position: this.burnerGauzePos.clone(),
-            radius: 0.56,
-            colliderHalfExtents: new THREE.Vector3(0.5, 0.65, 0.5),
-            action: { type: 'place_flask_station', station: 'burner' },
-          },
-          {
-            id: 'resin_balance',
-            label: 'Weigh Bakelite Beaker Yield on Digital Balance',
-            position: this.balancePanPos.clone(),
-            radius: 0.56,
-            colliderHalfExtents: new THREE.Vector3(0.5, 0.65, 0.5),
-            action: { type: 'place_flask_station', station: 'balance' },
-          },
+          zResinBurn,
+          zResinBal,
         ],
-      });
+      };
+      this.vesselMeta = resinMeta;
+      registerDraggable(rRig.beakerRig.group, resinMeta);
 
       const zAcetic: DragDropZone = {
         id: 'resin_acetic',
@@ -1276,15 +1446,17 @@ export class LabSceneController {
         1.45,
       );
 
-      // 2) Silica Crucible -> Analytical Balance / Desiccator / Furnace
+      // 2) Silica Crucible -> Analytical Balance / Desiccator / Furnace / Free Benchtop
       const crucMeta: DraggableMeta = {
         dragKind: 'pick_place',
         root: cRig.crucibleGroup,
         targetId: 'coal_crucible',
         label: 'Silica Crucible',
-        hint: 'Drag crucible between Analytical Balance, Desiccator, and Muffle Furnace',
+        hint: 'Drag crucible across benchtop, or drop onto Balance, Desiccator, and Muffle Furnace',
         homePos: startCrucPos.clone(),
         homeRot: new THREE.Euler(),
+        restY: 0,
+        freeBenchPos: null,
         hoverY: 1.35,
         dropZones: [
           {
@@ -1310,10 +1482,11 @@ export class LabSceneController {
           },
         ],
       };
+      this.crucibleMeta = crucMeta;
       registerDraggable(cRig.crucibleGroup, crucMeta);
       this.trackedDraggables.push(crucMeta);
 
-      // 3) Crucible Lid -> On Crucible / Bench Rest
+      // 3) Crucible Lid -> On Crucible / Bench Rest / Free Benchtop
       const lidOnZone: DragDropZone = {
         id: 'lid_on',
         label: 'Place Lid onto Silica Crucible (920 °C VM)',
@@ -1327,9 +1500,11 @@ export class LabSceneController {
         root: cRig.crucibleLid,
         targetId: 'coal_crucible_lid',
         label: 'Porcelain Crucible Lid',
-        hint: 'Drag lid onto Silica Crucible or rest coaster',
+        hint: 'Drag lid across benchtop, onto Silica Crucible, or onto rest coaster',
         homePos: cRig.crucibleLid.position.clone(),
         homeRot: new THREE.Euler(),
+        restY: cRig.lidRestPos.y,
+        freeBenchPos: null,
         hoverY: 1.35,
         dropZones: [
           lidOnZone,
@@ -1343,6 +1518,7 @@ export class LabSceneController {
         ],
         onTapAction: { type: 'set_crucible_lid', on: !state.crucibleLidOn },
       };
+      this.crucibleLidMeta = lidMeta;
       registerDraggable(cRig.crucibleLid, lidMeta);
       this.trackedDraggables.push(lidMeta);
     } else if (id === 'exp9_electroplating') {
@@ -1369,15 +1545,17 @@ export class LabSceneController {
         },
       });
 
-      // Cathode Pick & Place between Electrolyte Bath, Balance Scale, and Lift-Inspect
+      // Cathode Pick & Place between Electrolyte Bath, Balance Scale, Lift-Inspect, and Benchtop
       const cathodeMeta: DraggableMeta = {
         dragKind: 'pick_place',
         root: eRig.cathodeGroup,
         targetId: 'plating_cathode',
         label: 'Iron Cathode Plate',
-        hint: 'Lift the cathode up to inspect the plated layer, or set it on the 0.1 mg scale to weigh Δm',
+        hint: 'Drag cathode across benchtop, into the bath, or onto the 0.1 mg scale pan',
         homePos: eRig.cathodeGroup.position.clone(),
         homeRot: eRig.cathodeGroup.rotation.clone(),
+        restY: 0.12,
+        freeBenchPos: null,
         hoverY: 1.55,
         dropZones: [
           {
@@ -1404,6 +1582,7 @@ export class LabSceneController {
         ],
         onTapAction: { type: 'set_cathode_lifted', lifted: !state.cathodeLifted },
       };
+      this.cathodeMeta = cathodeMeta;
       registerDraggable(eRig.cathodeGroup, cathodeMeta);
       this.trackedDraggables.push(cathodeMeta);
 
@@ -1512,6 +1691,7 @@ export class LabSceneController {
   }
 
   public syncState(nextState: SimulationState) {
+    const prev = this.stateRef;
     const expChanged = nextState.experimentId !== this.currentExpId;
     const partChanged =
       nextState.experimentId === 'exp1_hardness' && nextState.exp1Part !== this.currentExp1Part;
@@ -1519,6 +1699,37 @@ export class LabSceneController {
       nextState.experimentId === 'exp7_chemsketch' &&
       (nextState.selectedMolecule !== this.currentMolKey ||
         nextState.molecularRepresentation !== this.currentMolRep);
+
+    if (!expChanged && !partChanged) {
+      if (nextState.flaskStation !== 'bench' && nextState.flaskStation !== prev.flaskStation && this.vesselMeta) {
+        this.vesselMeta.freeBenchPos = null;
+      }
+      if (
+        nextState.sourceBeakerStation !== 'bench' &&
+        nextState.sourceBeakerStation !== prev.sourceBeakerStation &&
+        this.sourceBeakerMeta
+      ) {
+        this.sourceBeakerMeta.freeBenchPos = null;
+      }
+      if (nextState.pipetteLocation !== 'bench' && nextState.pipetteLocation !== prev.pipetteLocation && this.pipetteMeta) {
+        this.pipetteMeta.freeBenchPos = null;
+      }
+      if (nextState.cuvetteInserted !== prev.cuvetteInserted && this.cuvetteMeta) {
+        this.cuvetteMeta.freeBenchPos = null;
+      }
+      if (nextState.crucibleLocation !== prev.crucibleLocation && this.crucibleMeta) {
+        this.crucibleMeta.freeBenchPos = null;
+      }
+      if (nextState.crucibleLidOn !== prev.crucibleLidOn && this.crucibleLidMeta) {
+        this.crucibleLidMeta.freeBenchPos = null;
+      }
+      if (
+        (nextState.cathodeOnScale !== prev.cathodeOnScale || nextState.cathodeLifted !== prev.cathodeLifted) &&
+        this.cathodeMeta
+      ) {
+        this.cathodeMeta.freeBenchPos = null;
+      }
+    }
 
     this.stateRef = nextState;
     if (expChanged || partChanged || molChanged) {
@@ -1593,11 +1804,18 @@ export class LabSceneController {
 
     this.controls.update();
 
+    // Sync movable station drop zones with displaced bench props (Burner, Balance, Prep Pad, Pipette Stand)
+    for (let i = 0; i < this.stationZoneLinks.length; i++) {
+      const link = this.stationZoneLinks[i];
+      link.zone.position.copy(link.anchor);
+      if (link.offset) link.zone.position.add(link.offset);
+    }
+
     // Update target positions for dynamic pick-and-place items when not dragged
     if (this.colorimeterRig) {
-      const targetCuv = s.cuvetteInserted
-        ? this.colorimeterRig.cuvetteWellPos
-        : this.colorimeterRig.cuvetteRestPos;
+      const targetCuv =
+        this.cuvetteMeta?.freeBenchPos ??
+        (s.cuvetteInserted ? this.colorimeterRig.cuvetteWellPos : this.colorimeterRig.cuvetteRestPos);
       if (this.activeDrag?.root !== this.colorimeterRig.cuvetteGroup) {
         this.colorimeterRig.cuvetteGroup.position.x = THREE.MathUtils.damp(
           this.colorimeterRig.cuvetteGroup.position.x,
@@ -1630,13 +1848,14 @@ export class LabSceneController {
 
     if (this.coalRig) {
       const targetCruc =
-        s.crucibleLocation === 'balance'
+        this.crucibleMeta?.freeBenchPos ??
+        (s.crucibleLocation === 'balance'
           ? this.coalRig.balancePos
           : s.crucibleLocation === 'desiccator'
           ? this.coalRig.desiccatorPos
           : s.crucibleLocation === 'oven'
           ? this.coalRig.ovenPos
-          : this.coalRig.furnacePos;
+          : this.coalRig.furnacePos);
       if (this.activeDrag?.root !== this.coalRig.crucibleGroup) {
         this.coalRig.crucibleGroup.position.x = THREE.MathUtils.damp(
           this.coalRig.crucibleGroup.position.x,
@@ -1673,11 +1892,22 @@ export class LabSceneController {
         delta,
       );
       if (this.activeDrag?.root !== this.coalRig.crucibleLid) {
-        const lidTx = s.crucibleLidOn ? this.coalRig.crucibleGroup.position.x : this.coalRig.lidRestPos.x;
-        const lidTy = s.crucibleLidOn
+        const freeLid = this.crucibleLidMeta?.freeBenchPos;
+        const lidTx = freeLid
+          ? freeLid.x
+          : s.crucibleLidOn
+          ? this.coalRig.crucibleGroup.position.x
+          : this.coalRig.lidRestPos.x;
+        const lidTy = freeLid
+          ? freeLid.y
+          : s.crucibleLidOn
           ? this.coalRig.crucibleGroup.position.y + 0.27
           : this.coalRig.lidRestPos.y;
-        const lidTz = s.crucibleLidOn ? this.coalRig.crucibleGroup.position.z : this.coalRig.lidRestPos.z;
+        const lidTz = freeLid
+          ? freeLid.z
+          : s.crucibleLidOn
+          ? this.coalRig.crucibleGroup.position.z
+          : this.coalRig.lidRestPos.z;
         this.coalRig.crucibleLid.position.x = THREE.MathUtils.damp(
           this.coalRig.crucibleLid.position.x,
           lidTx,
@@ -1714,12 +1944,15 @@ export class LabSceneController {
     }
 
     if (this.electroRig && this.activeDrag?.root !== this.electroRig.cathodeGroup) {
-      const targetCat = s.cathodeOnScale
-        ? this.electroRig.cathodeScalePos
-        : s.cathodeLifted
-        ? this.electroRig.cathodeInspectPos
-        : this.electroRig.cathodeBathPos;
-      const targetRotZ = s.cathodeOnScale ? Math.PI / 2 : 0;
+      const freeCat = this.cathodeMeta?.freeBenchPos;
+      const targetCat =
+        freeCat ??
+        (s.cathodeOnScale
+          ? this.electroRig.cathodeScalePos
+          : s.cathodeLifted
+          ? this.electroRig.cathodeInspectPos
+          : this.electroRig.cathodeBathPos);
+      const targetRotZ = freeCat || s.cathodeOnScale ? Math.PI / 2 : 0;
       this.electroRig.cathodeGroup.position.x = THREE.MathUtils.damp(
         this.electroRig.cathodeGroup.position.x,
         targetCat.x,
@@ -1746,7 +1979,7 @@ export class LabSceneController {
       );
       // While held up for inspection, slowly turn the plate so the electroplated
       // layer is visible from every side; otherwise settle back to face front.
-      if (s.cathodeLifted) {
+      if (s.cathodeLifted && !freeCat) {
         this.electroRig.cathodeGroup.rotation.y += delta * 0.9;
       } else {
         this.electroRig.cathodeGroup.rotation.y = THREE.MathUtils.damp(
@@ -1802,11 +2035,12 @@ export class LabSceneController {
     // Smooth station placement damping for movable Flask / Acid Beaker / Stock Beaker / Pipette / Resin Beaker
     if (this.vesselRig && (s.experimentId === 'exp1_hardness' || s.experimentId === 'exp2_alkalinity' || s.experimentId === 'exp3_ph_titration' || s.experimentId === 'exp5_conductometry')) {
       const targetVessel =
-        s.flaskStation === 'burner'
+        this.vesselMeta?.freeBenchPos ??
+        (s.flaskStation === 'burner'
           ? this.burnerGauzePos
           : s.flaskStation === 'balance'
           ? this.balancePanPos
-          : this.stirrerPlatePos;
+          : this.stirrerPlatePos);
       if (this.activeDrag?.root !== this.vesselRig.group) {
         this.vesselRig.group.position.x = THREE.MathUtils.damp(this.vesselRig.group.position.x, targetVessel.x, 18, delta);
         this.vesselRig.group.position.y = THREE.MathUtils.damp(this.vesselRig.group.position.y, targetVessel.y, 18, delta);
@@ -1823,11 +2057,12 @@ export class LabSceneController {
 
     if (this.sourceBeakerRig) {
       const targetStock =
-        s.sourceBeakerStation === 'burner'
+        this.sourceBeakerMeta?.freeBenchPos ??
+        (s.sourceBeakerStation === 'burner'
           ? this.burnerGauzePos
           : s.sourceBeakerStation === 'balance'
           ? this.balancePanPos
-          : this.beakerPadPos;
+          : this.beakerPadPos);
       if (this.activeDrag?.root !== this.sourceBeakerRig.group) {
         this.sourceBeakerRig.group.position.x = THREE.MathUtils.damp(this.sourceBeakerRig.group.position.x, targetStock.x, 18, delta);
         this.sourceBeakerRig.group.position.y = THREE.MathUtils.damp(this.sourceBeakerRig.group.position.y, targetStock.y, 18, delta);
@@ -1849,9 +2084,28 @@ export class LabSceneController {
       }
       if (this.activeDrag?.root !== this.pipetteRig.group) {
         const isBeaker = s.experimentId === 'exp3_ph_titration' || s.experimentId === 'exp5_conductometry';
-        const tx = s.pipetteLocation === 'beaker' ? sbPos.x : s.pipetteLocation === 'flask' ? flPos.x : this.pipetteStandPos.x;
-        const ty = s.pipetteLocation === 'beaker' ? sbPos.y + 0.16 : s.pipetteLocation === 'flask' ? flPos.y + (isBeaker ? 0.35 : 0.62) : this.pipetteStandPos.y;
-        const tz = s.pipetteLocation === 'beaker' ? sbPos.z : s.pipetteLocation === 'flask' ? flPos.z : this.pipetteStandPos.z;
+        const freePip = this.pipetteMeta?.freeBenchPos;
+        const tx = freePip
+          ? freePip.x
+          : s.pipetteLocation === 'beaker'
+          ? sbPos.x
+          : s.pipetteLocation === 'flask'
+          ? flPos.x
+          : this.pipetteStandPos.x;
+        const ty = freePip
+          ? freePip.y
+          : s.pipetteLocation === 'beaker'
+          ? sbPos.y + 0.16
+          : s.pipetteLocation === 'flask'
+          ? flPos.y + (isBeaker ? 0.35 : 0.62)
+          : this.pipetteStandPos.y;
+        const tz = freePip
+          ? freePip.z
+          : s.pipetteLocation === 'beaker'
+          ? sbPos.z
+          : s.pipetteLocation === 'flask'
+          ? flPos.z
+          : this.pipetteStandPos.z;
         this.pipetteRig.group.position.x = THREE.MathUtils.damp(this.pipetteRig.group.position.x, tx, 12, delta);
         this.pipetteRig.group.position.y = THREE.MathUtils.damp(this.pipetteRig.group.position.y, ty, 12, delta);
         this.pipetteRig.group.position.z = THREE.MathUtils.damp(this.pipetteRig.group.position.z, tz, 12, delta);
@@ -2008,11 +2262,12 @@ export class LabSceneController {
 
     if (this.resinRig) {
       const targetBeakerPos =
-        s.flaskStation === 'burner'
+        this.vesselMeta?.freeBenchPos ??
+        (s.flaskStation === 'burner'
           ? this.burnerGauzePos
           : s.flaskStation === 'balance'
           ? this.balancePanPos
-          : this.stirrerPlatePos;
+          : this.stirrerPlatePos);
       if (this.activeDrag?.root !== this.resinRig.beakerRig.group) {
         this.resinRig.beakerRig.group.position.x = THREE.MathUtils.damp(this.resinRig.beakerRig.group.position.x, targetBeakerPos.x, 18, delta);
         this.resinRig.beakerRig.group.position.y = THREE.MathUtils.damp(this.resinRig.beakerRig.group.position.y, targetBeakerPos.y, 18, delta);
@@ -2278,16 +2533,30 @@ export class LabSceneController {
       return;
     }
 
-    // 'bottle_pour', 'pick_place', or 'pipette_move' drag with 3D collision detection + ring snap
+    // Horizontal benchtop displacement ('bottle_pour', 'pick_place', 'pipette_move', 'bench_prop') + collision snap
     this.updatePointer(e);
     this.raycaster.setFromCamera(_pointer, this.camera);
-    _dragPlane.setFromNormalAndCoplanarPoint(this.dragPlaneNormal, this.dragPlaneAnchor);
-    if (this.raycaster.ray.intersectPlane(_dragPlane, _dragHit)) {
-      m.root.position.set(
-        THREE.MathUtils.clamp(_dragHit.x, -3.5, 3.5),
-        THREE.MathUtils.clamp(_dragHit.y, 0.45, 2.35),
-        THREE.MathUtils.clamp(_dragHit.z, -2.2, 2.2),
-      );
+    _dragPlane.setFromNormalAndCoplanarPoint(_upVec, this.dragPlaneAnchor);
+    let nextX = m.root.position.x;
+    let nextZ = m.root.position.z;
+    if (Math.abs(this.raycaster.ray.direction.y) > 0.04 && this.raycaster.ray.intersectPlane(_dragPlane, _dragHit)) {
+      nextX = THREE.MathUtils.clamp(_dragHit.x + this.dragGrabOffset.x, -3.3, 3.3);
+      nextZ = THREE.MathUtils.clamp(_dragHit.z + this.dragGrabOffset.z, -2.05, 2.05);
+    }
+
+    const glideY = this.dragMoved ? this.dragHoverTargetY : m.root.position.y;
+    m.root.position.set(nextX, glideY, nextZ);
+
+    if (m.dragKind === 'bench_prop') {
+      if (m.linkedPosRef) {
+        m.linkedPosRef.set(nextX, m.restY ?? 0, nextZ);
+        if (m.linkedOffset) m.linkedPosRef.add(m.linkedOffset);
+      }
+      this.callbacks.onActiveDragChange?.({
+        label: `Moving: ${m.label}`,
+        instruction: 'Slide across benchtop — Release to place station',
+      });
+      return;
     }
 
     const zone = this.findClosestDropZone(m.dropZones, m);
@@ -2301,7 +2570,7 @@ export class LabSceneController {
         ? Math.max(m.hoverY ?? 1.45, zone.position.y + 0.08)
         : m.dragKind === 'pipette_move'
         ? Math.max(0.4, zone.position.y - 0.55)
-        : (m.hoverY ?? 1.35);
+        : zone.position.y + 0.06;
       m.root.position.set(zone.position.x + pourOffsetX, targetY, zone.position.z);
     }
 
@@ -2319,12 +2588,12 @@ export class LabSceneController {
         : undefined;
 
     this.callbacks.onActiveDragChange?.({
-      label: `Holding: ${m.label}`,
+      label: `Moving: ${m.label}`,
       instruction: zone
         ? m.dragKind === 'bottle_pour' || zone.id === 'flask_pour'
           ? 'Pouring into vessel...'
-          : 'Collision detected — Release to dock at station'
-        : m.hint,
+          : 'Station detected — Release to dock'
+        : 'Drag across benchtop — Release anywhere to place',
       readyDropLabel: zone?.label,
       volumeBadge: volBadge,
     });
@@ -2361,7 +2630,7 @@ export class LabSceneController {
         const dragMode: InteractiveHitInfo['dragMode'] = meta
           ? meta.dragKind === 'bottle_pour'
             ? 'pour'
-            : meta.dragKind === 'pick_place'
+            : meta.dragKind === 'pick_place' || meta.dragKind === 'bench_prop'
             ? 'place'
             : meta.dragKind === 'rotary_dial'
             ? 'rotate'
@@ -2432,22 +2701,21 @@ export class LabSceneController {
           meta.root.position.x - meta.stirCenter!.x,
         );
       } else if (meta.dragKind !== 'pipette_bulb') {
-        const hoverPlaneY = meta.hoverY ?? 1.45;
-        this.dragPlaneNormal.copy(this.camera.position).sub(this.controls.target);
-        const horizLen = Math.hypot(this.dragPlaneNormal.x, this.dragPlaneNormal.z);
-        this.dragPlaneNormal.y = Math.max(this.dragPlaneNormal.y, horizLen * 0.72);
-        this.dragPlaneNormal.normalize();
-        this.dragPlaneAnchor.set(
-          meta.root.position.x,
-          Math.max(0.85, hoverPlaneY - 0.28),
-          meta.root.position.z,
-        );
-        if (this.pipetteSubMode === 'move' || meta.dragKind !== 'pipette_move') {
-          meta.root.position.y = hoverPlaneY;
-        }
+        const hitPt = hits[0].point;
+        this.dragPlaneAnchor.copy(hitPt);
+        this.dragGrabOffset.set(meta.root.position.x - hitPt.x, 0, meta.root.position.z - hitPt.z);
+        const baseRestY = meta.restY ?? meta.homePos.y;
+        this.dragHoverTargetY =
+          meta.dragKind === 'bench_prop'
+            ? baseRestY + 0.12
+            : meta.dragKind === 'bottle_pour'
+            ? Math.max(baseRestY + 0.24, Math.min(0.65, meta.hoverY ?? 0.45))
+            : Math.max(baseRestY, meta.root.position.y) + 0.22;
         const zone = this.findClosestDropZone(meta.dropZones, meta);
         this.activeZone = zone;
-        this.updateDropRings(meta.dropZones, zone);
+        if (meta.dragKind !== 'bench_prop') {
+          this.updateDropRings(meta.dropZones, zone);
+        }
       }
 
       this.callbacks.onActiveDragChange?.({
@@ -2469,12 +2737,42 @@ export class LabSceneController {
       const wasDrag = this.dragMoved;
 
       if (wasDrag) {
-        if (
-          (m.dragKind === 'bottle_pour' || m.dragKind === 'pick_place' || (m.dragKind === 'pipette_move' && this.pipetteSubMode === 'move')) &&
-          zone &&
-          !this.pourTriggered
+        if (m.dragKind === 'bench_prop') {
+          const rx = m.root.position.x;
+          const rz = m.root.position.z;
+          const ry = m.restY ?? m.homePos.y;
+          m.root.position.set(rx, ry, rz);
+          m.homePos.set(rx, ry, rz);
+          if (m.linkedPosRef) {
+            m.linkedPosRef.set(rx, ry, rz);
+            if (m.linkedOffset) m.linkedPosRef.add(m.linkedOffset);
+          }
+        } else if (m.dragKind === 'bottle_pour') {
+          if (zone && !this.pourTriggered) {
+            this.callbacks.onLabAction(zone.action);
+          } else if (!zone) {
+            m.homePos.set(m.root.position.x, m.restY ?? m.homePos.y, m.root.position.z);
+          }
+        } else if (
+          m.dragKind === 'pick_place' ||
+          (m.dragKind === 'pipette_move' && this.pipetteSubMode === 'move')
         ) {
-          this.callbacks.onLabAction(zone.action);
+          if (zone) {
+            m.freeBenchPos = null;
+            if (!this.pourTriggered) {
+              this.callbacks.onLabAction(zone.action);
+            }
+          } else {
+            const dropY = m.restY ?? m.homePos.y;
+            m.freeBenchPos = new THREE.Vector3(m.root.position.x, dropY, m.root.position.z);
+            if (m === this.vesselMeta) {
+              this.callbacks.onLabAction({ type: 'place_flask_station', station: 'bench' });
+            } else if (m === this.sourceBeakerMeta) {
+              this.callbacks.onLabAction({ type: 'place_source_beaker_station', station: 'bench' });
+            } else if (m === this.pipetteMeta) {
+              this.callbacks.onLabAction({ type: 'dock_pipette', location: 'bench' });
+            }
+          }
         }
       } else if (m.dragKind === 'pipette_bulb' && this.pipetteRig) {
         const cap = this.pipetteRig.capacityMl;
